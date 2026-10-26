@@ -1,0 +1,20 @@
+import { contextBridge, ipcRenderer } from 'electron'
+import type { ModernizationEngineAPI } from './index.d'
+
+// Restricted preload API bridge
+// Exposes only explicit, safe methods without raw IPC access
+const api: ModernizationEngineAPI = Object.freeze({
+  getSystemInfo: () => ipcRenderer.invoke('app:get-system-info'),
+  ping: () => ipcRenderer.invoke('app:ping')
+})
+
+// Enforce context isolation
+if (process.contextIsolated) {
+  try {
+    contextBridge.exposeInMainWorld('api', api)
+  } catch (error) {
+    console.error('Failed to expose preload API via contextBridge:', error)
+  }
+} else {
+  console.error('CRITICAL: contextIsolation must be enabled in Electron webPreferences.')
+}
