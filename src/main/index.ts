@@ -1,7 +1,8 @@
-import { app, shell, BrowserWindow, ipcMain } from 'electron'
+import { app, shell, BrowserWindow, ipcMain, dialog } from 'electron'
 import { join } from 'path'
 import { electronApp, optimizer, is } from '@electron-toolkit/utils'
 import icon from '../../resources/icon.png?asset'
+import { inspectProject } from './services/projectScanner'
 
 // Explicitly allowed external destinations (HTTPS only)
 const ALLOWED_EXTERNAL_HOSTNAMES = new Set([
@@ -65,8 +66,12 @@ function validateIpcSender(event: Electron.IpcMainInvokeEvent): void {
   throw new Error(`IPC invocation rejected: unauthorized sender origin (${senderUrl})`)
 }
 
+let mainWindow: BrowserWindow | null = null
+// Stored active project path in main process memory - never trust arbitrary paths from renderer
+let currentSelectedProjectRoot: string | null = null
+
 function createWindow(): void {
-  const mainWindow = new BrowserWindow({
+  mainWindow = new BrowserWindow({
     width: 1040,
     height: 740,
     minWidth: 840,
@@ -89,6 +94,10 @@ function createWindow(): void {
     }
   })
 
+  mainWindow.on('closed', () => {
+    mainWindow = null
+  })
+
   // Deny all permission requests (camera, mic, geolocation, notifications)
   mainWindow.webContents.session.setPermissionRequestHandler(
     (_webContents, _permission, callback) => {
@@ -102,7 +111,9 @@ function createWindow(): void {
   })
 
   mainWindow.on('ready-to-show', () => {
-    mainWindow.show()
+    if (mainWindow) {
+      mainWindow.show()
+    }
   })
 
   // Prevent opening untrusted windows inside the renderer
@@ -171,6 +182,80 @@ function registerIpcHandlers(): void {
         nodeIntegration: false
       },
       timestamp: Date.now()
+    }
+  })
+
+  // Safe native directory selection dialog triggered solely from main process
+  ipcMain.handle('app:select-project', async (event) => {
+    validateIpcSender(event)
+    const targetWindow = BrowserWindow.fromWebContents(event.sender) ?? mainWindow
+
+    try {
+      const result = await dialog.showOpenDialog(targetWindow!, {
+        title: 'Open Project Directory',
+        properties: ['openDirectory', 'dontAddToRecent']
+      })
+
+      if (result.canceled || result.filePaths.length === 0) {
+        return {
+          success: true,
+          data: {
+            canceled: true
+          },
+          timestamp: Date.now()
+        }
+      }
+
+      const selectedPath = result.filePaths[0]
+      currentSelectedProjectRoot = selectedPath
+
+      const projectSummary = await inspectProject(selectedPath)
+      return {
+        success: true,
+        data: {
+          canceled: false,
+          project: projectSummary
+        },
+        timestamp: Date.now()
+      }
+    } catch (err) {
+      console.error('Project inspection error:', err)
+      return {
+        success: false,
+        error: err instanceof Error ? err.message : String(err),
+        timestamp: Date.now()
+      }
+    }
+  })
+
+  // Re-inspect the currently active project stored in main process memory
+  ipcMain.handle('app:reinspect-current-project', async (event) => {
+    validateIpcSender(event)
+    if (!currentSelectedProjectRoot) {
+      return {
+        success: false,
+        error: 'No project is currently selected',
+        timestamp: Date.now()
+      }
+    }
+
+    try {
+      const projectSummary = await inspectProject(currentSelectedProjectRoot)
+      return {
+        success: true,
+        data: {
+          canceled: false,
+          project: projectSummary
+        },
+        timestamp: Date.now()
+      }
+    } catch (err) {
+      console.error('Project re-inspection error:', err)
+      return {
+        success: false,
+        error: err instanceof Error ? err.message : String(err),
+        timestamp: Date.now()
+      }
     }
   })
 }

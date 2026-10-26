@@ -5,7 +5,9 @@ import type { ModernizationEngineAPI } from './index.d'
 // Exposes only explicit, safe methods without raw IPC access
 const api: ModernizationEngineAPI = Object.freeze({
   getSystemInfo: () => ipcRenderer.invoke('app:get-system-info'),
-  ping: () => ipcRenderer.invoke('app:ping')
+  ping: () => ipcRenderer.invoke('app:ping'),
+  selectAndInspectProject: () => ipcRenderer.invoke('app:select-project'),
+  reinspectCurrentProject: () => ipcRenderer.invoke('app:reinspect-current-project')
 })
 
 // Enforce context isolation
