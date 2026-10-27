@@ -7,7 +7,9 @@ const api: ModernizationEngineAPI = Object.freeze({
   getSystemInfo: () => ipcRenderer.invoke('app:get-system-info'),
   ping: () => ipcRenderer.invoke('app:ping'),
   selectAndInspectProject: () => ipcRenderer.invoke('app:select-project'),
-  reinspectCurrentProject: () => ipcRenderer.invoke('app:reinspect-current-project')
+  reinspectCurrentProject: () => ipcRenderer.invoke('app:reinspect-current-project'),
+  analyzeCompatibility: (targetNodeVersion?: string) =>
+    ipcRenderer.invoke('app:analyze-compatibility', targetNodeVersion)
 })
 
 // Enforce context isolation

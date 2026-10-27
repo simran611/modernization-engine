@@ -3,8 +3,18 @@ import type {
   AppSystemInfo,
   IPCResponse,
   ProjectSummary,
-  ProjectSelectionResult
+  ProjectSelectionResult,
+  CompatibilityReport,
+  FindingSeverity
 } from '../../preload/index.d'
+
+const TARGET_NODE_OPTIONS = [
+  { label: 'Node.js 24 (Latest)', value: '24.0.0' },
+  { label: 'Node.js 22 (LTS)', value: '22.0.0' },
+  { label: 'Node.js 20 (LTS)', value: '20.0.0' },
+  { label: 'Node.js 18 (Maintenance)', value: '18.0.0' },
+  { label: 'Node.js 16 (Legacy)', value: '16.0.0' }
+]
 
 function App(): React.JSX.Element {
   // System & Security State
@@ -19,6 +29,12 @@ function App(): React.JSX.Element {
   const [scanError, setScanError] = useState<string | null>(null)
   const [wasCancelled, setWasCancelled] = useState<boolean>(false)
   const [showSecurityDetails, setShowSecurityDetails] = useState<boolean>(false)
+
+  // Milestone 2 Compatibility & Inventory State
+  const [targetNodeVersion, setTargetNodeVersion] = useState<string>('20.0.0')
+  const [isAnalyzingTarget, setIsAnalyzingTarget] = useState<boolean>(false)
+  const [activeTab, setActiveTab] = useState<'findings' | 'declared' | 'graph'>('findings')
+  const [severityFilter, setSeverityFilter] = useState<'all' | FindingSeverity>('all')
 
   useEffect(() => {
     let isMounted = true
@@ -94,6 +110,24 @@ function App(): React.JSX.Element {
     }
   }
 
+  const handleTargetNodeChange = async (newVersion: string): Promise<void> => {
+    setTargetNodeVersion(newVersion)
+    if (!project || !window.api?.analyzeCompatibility) return
+
+    setIsAnalyzingTarget(true)
+    try {
+      const res: IPCResponse<CompatibilityReport> =
+        await window.api.analyzeCompatibility(newVersion)
+      if (res.success && res.data) {
+        setProject((prev) => (prev ? { ...prev, compatibilityReport: res.data } : null))
+      }
+    } catch (err) {
+      console.error('Failed to re-analyze compatibility for target Node version:', err)
+    } finally {
+      setIsAnalyzingTarget(false)
+    }
+  }
+
   const handlePing = async (): Promise<void> => {
     if (!window.api || typeof window.api.ping !== 'function') {
       setPingStatus('Error: window.api.ping unavailable')
@@ -125,12 +159,21 @@ function App(): React.JSX.Element {
     typeof process === 'undefined' || typeof process.versions?.node === 'undefined'
   const isWindowApiRestricted = Boolean(window.api && !('ipcRenderer' in window))
 
+  const report = project?.compatibilityReport
+  const inventory = report?.inventory
+
+  const filteredFindings =
+    report?.findings.filter((f) => {
+      if (severityFilter === 'all') return true
+      return f.severity === severityFilter
+    }) || []
+
   return (
     <div className="app-container">
       {/* Header */}
       <header className="app-header">
         <div className="header-meta">
-          <div className="header-badge">Milestone 1 • Project Detection Active</div>
+          <div className="header-badge">Milestone 2 • Evidence-Based Risk Analysis</div>
           <button
             className="btn-text-toggle"
             onClick={() => setShowSecurityDetails(!showSecurityDetails)}
@@ -171,10 +214,10 @@ function App(): React.JSX.Element {
             <div className="state-card loading-card">
               <div className="spinner" />
               <div className="state-card-content">
-                <div className="state-title">Inspecting Project Structure...</div>
+                <div className="state-title">Inspecting Project & Dependencies...</div>
                 <div className="state-desc">
-                  Safely analyzing configuration files, source languages, and test suites. Skipping
-                  dependency and build artifacts.
+                  Safely resolving import trees, parsing package manifests, and evaluating
+                  deterministic compatibility rules.
                 </div>
               </div>
             </div>
@@ -201,8 +244,9 @@ function App(): React.JSX.Element {
                 <div className="empty-icon">📁</div>
                 <h3 className="empty-title">No Project Opened</h3>
                 <p className="empty-desc">
-                  Select a local software project directory to inspect its language composition,
-                  frameworks, package manager, and test suites safely in read-only mode.
+                  Select a local software project directory to inspect its dependency inventory,
+                  relative import graph, and deterministic compatibility risks safely in read-only
+                  mode.
                 </p>
                 {wasCancelled && (
                   <div className="cancel-notice">Folder selection was cancelled.</div>
@@ -241,33 +285,26 @@ function App(): React.JSX.Element {
                 <div className="meta-card">
                   <div className="meta-label">Package Manager</div>
                   <div className="meta-value">{project.packageManager}</div>
-                  <div className="meta-sub">Identified from lockfile</div>
+                  <div className="meta-sub">Lockfile: {inventory?.lockfileType || 'none'}</div>
                 </div>
 
                 <div className="meta-card">
-                  <div className="meta-label">Test Suite</div>
+                  <div className="meta-label">Dependencies</div>
                   <div className="meta-value">
-                    {project.hasTests ? (
-                      <span className="status-highlight active">Detected</span>
-                    ) : (
-                      <span className="status-highlight">Not Found</span>
-                    )}
+                    {inventory?.stats.totalDeclaredDeps || 0} declared
                   </div>
                   <div className="meta-sub">
-                    {project.testDetails.testFilesCount > 0
-                      ? `${project.testDetails.testFilesCount} test file(s)`
-                      : 'No test files'}{' '}
-                    • {project.testDetails.hasTestScript ? 'Test script present' : 'No script'}
-                    {project.testDetails.framework && ` (${project.testDetails.framework})`}
+                    {inventory?.stats.totalExternalPackages || 0} external packages used
                   </div>
                 </div>
 
                 <div className="meta-card">
-                  <div className="meta-label">Scan Coverage</div>
-                  <div className="meta-value">{project.scanStats.totalFilesScanned} files</div>
+                  <div className="meta-label">Source Imports</div>
+                  <div className="meta-value">
+                    {inventory?.stats.totalImportStatements || 0} imports
+                  </div>
                   <div className="meta-sub">
-                    {project.scanStats.totalDirectoriesScanned} directories traversed
-                    {project.scanStats.scanTruncated && ' (truncated at limit)'}
+                    Across {inventory?.stats.totalFilesParsed || 0} JS/TS files
                   </div>
                 </div>
               </div>
@@ -279,6 +316,283 @@ function App(): React.JSX.Element {
                   <span>{project.scanStats.truncationReason}</span>
                 </div>
               )}
+
+              {/* Milestone 2: Compatibility Analysis & Dependency Inventory Panel */}
+              <div className="analysis-panel">
+                <div className="analysis-header-row">
+                  <div>
+                    <h4 className="panel-title">Compatibility & Dependency Inventory</h4>
+                    <p className="panel-subtitle">
+                      Deterministic, evidence-based rules evaluated against local files.
+                    </p>
+                  </div>
+                  <div className="target-node-control">
+                    <label className="target-node-label" htmlFor="target-node-select">
+                      Target Node.js:
+                    </label>
+                    <select
+                      id="target-node-select"
+                      className="target-node-select"
+                      value={targetNodeVersion}
+                      onChange={(e) => handleTargetNodeChange(e.target.value)}
+                      disabled={isAnalyzingTarget}
+                    >
+                      {TARGET_NODE_OPTIONS.map((opt) => (
+                        <option key={opt.value} value={opt.value}>
+                          {opt.label}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+
+                {/* Sub-Navigation Tabs */}
+                <div className="analysis-tabs">
+                  <button
+                    className={`tab-btn ${activeTab === 'findings' ? 'active' : ''}`}
+                    onClick={() => setActiveTab('findings')}
+                  >
+                    Compatibility Findings ({report?.summary.totalFindings || 0})
+                  </button>
+                  <button
+                    className={`tab-btn ${activeTab === 'declared' ? 'active' : ''}`}
+                    onClick={() => setActiveTab('declared')}
+                  >
+                    Declared Dependencies ({inventory?.declaredDependencies.length || 0})
+                  </button>
+                  <button
+                    className={`tab-btn ${activeTab === 'graph' ? 'active' : ''}`}
+                    onClick={() => setActiveTab('graph')}
+                  >
+                    Import Graph & Imports ({inventory?.externalImports.length || 0})
+                  </button>
+                </div>
+
+                {/* TAB 1: Compatibility Findings */}
+                {activeTab === 'findings' && (
+                  <div className="tab-pane">
+                    {/* Findings Filter Bar */}
+                    <div className="findings-filter-bar">
+                      <span className="filter-label">Filter:</span>
+                      <button
+                        className={`filter-chip ${severityFilter === 'all' ? 'active' : ''}`}
+                        onClick={() => setSeverityFilter('all')}
+                      >
+                        All ({report?.summary.totalFindings || 0})
+                      </button>
+                      <button
+                        className={`filter-chip chip-error ${severityFilter === 'error' ? 'active' : ''}`}
+                        onClick={() => setSeverityFilter('error')}
+                      >
+                        Errors ({report?.summary.errorsCount || 0})
+                      </button>
+                      <button
+                        className={`filter-chip chip-warning ${severityFilter === 'warning' ? 'active' : ''}`}
+                        onClick={() => setSeverityFilter('warning')}
+                      >
+                        Warnings ({report?.summary.warningsCount || 0})
+                      </button>
+                      <button
+                        className={`filter-chip chip-info ${severityFilter === 'info' ? 'active' : ''}`}
+                        onClick={() => setSeverityFilter('info')}
+                      >
+                        Info ({report?.summary.infoCount || 0})
+                      </button>
+                    </div>
+
+                    {isAnalyzingTarget ? (
+                      <div className="pane-loading">Re-evaluating compatibility rules...</div>
+                    ) : filteredFindings.length === 0 ? (
+                      <div className="empty-findings-box">
+                        <div className="empty-check-icon">✓</div>
+                        <div className="empty-findings-title">No Compatibility Risks Detected</div>
+                        <div className="empty-findings-desc">
+                          No deterministic conflicts found for target Node.js v{targetNodeVersion}.
+                          Declared engines, relative imports, and module dependencies align with the
+                          rules.
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="findings-list">
+                        {filteredFindings.map((finding) => (
+                          <div
+                            key={finding.id}
+                            className={`finding-card severity-${finding.severity}`}
+                          >
+                            <div className="finding-header">
+                              <div className="finding-badges">
+                                <span className={`badge-severity badge-${finding.severity}`}>
+                                  {finding.severity.toUpperCase()}
+                                </span>
+                                <span
+                                  className={`badge-confidence badge-conf-${finding.confidence}`}
+                                >
+                                  {finding.confidence.toUpperCase()}
+                                </span>
+                                <span className="badge-rule">{finding.ruleId}</span>
+                              </div>
+                              {finding.file && (
+                                <div className="finding-location" title={finding.file}>
+                                  {finding.file}
+                                  {finding.line ? `:${finding.line}` : ''}
+                                </div>
+                              )}
+                            </div>
+
+                            <h5 className="finding-title">{finding.title}</h5>
+                            <p className="finding-explanation">{finding.explanation}</p>
+
+                            <div className="finding-evidence-box">
+                              <div className="evidence-title">Observed Evidence:</div>
+                              <code className="evidence-code">{finding.evidence}</code>
+                            </div>
+
+                            <div className="finding-steps-box">
+                              <div className="steps-title">Suggested Verification Steps:</div>
+                              <div className="steps-text">{finding.suggestedSteps}</div>
+                            </div>
+
+                            {finding.limitations && (
+                              <div className="finding-limitations-box">
+                                <span className="limitations-label">Limitations:</span>{' '}
+                                {finding.limitations}
+                              </div>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {/* TAB 2: Declared Dependencies */}
+                {activeTab === 'declared' && (
+                  <div className="tab-pane">
+                    {/* Declared Engines Row */}
+                    {inventory?.engines && Object.keys(inventory.engines).length > 0 && (
+                      <div className="engines-box">
+                        <span className="engines-label">Declared Engines:</span>
+                        {Object.entries(inventory.engines).map(([k, v]) => (
+                          <span key={k} className="engine-tag">
+                            {k}: <code>{v}</code>
+                          </span>
+                        ))}
+                      </div>
+                    )}
+
+                    {inventory?.declaredDependencies.length === 0 ? (
+                      <div className="empty-sub">No dependencies declared in package.json.</div>
+                    ) : (
+                      <div className="deps-table-container">
+                        <table className="deps-table">
+                          <thead>
+                            <tr>
+                              <th>Package</th>
+                              <th>Version Specifier</th>
+                              <th>Category</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {inventory?.declaredDependencies.map((dep) => (
+                              <tr key={`${dep.category}-${dep.name}`}>
+                                <td className="pkg-name-cell">{dep.name}</td>
+                                <td className="pkg-version-cell">
+                                  <code>{dep.version}</code>
+                                </td>
+                                <td>
+                                  <span className={`cat-pill cat-${dep.category}`}>
+                                    {dep.category}
+                                  </span>
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {/* TAB 3: Import Graph & External Usages */}
+                {activeTab === 'graph' && (
+                  <div className="tab-pane">
+                    {/* Unresolved Imports Alert */}
+                    {inventory && inventory.unresolvedImports.length > 0 && (
+                      <div className="danger-banner">
+                        <span className="danger-icon">✕</span>
+                        <span>
+                          {inventory.unresolvedImports.length} unresolved relative import(s)
+                          detected.
+                        </span>
+                      </div>
+                    )}
+
+                    {/* Cyclic Dependencies Alert */}
+                    {inventory && inventory.cyclicImports.length > 0 && (
+                      <div className="warning-banner">
+                        <span className="warning-icon">↻</span>
+                        <span>
+                          {inventory.cyclicImports.length} circular dependency cycle(s) identified
+                          among local files.
+                        </span>
+                      </div>
+                    )}
+
+                    <h5 className="sub-header-title">External Package Import Usage</h5>
+                    {inventory?.externalImports.length === 0 ? (
+                      <div className="empty-sub">No external package imports detected.</div>
+                    ) : (
+                      <div className="external-imports-grid">
+                        {inventory?.externalImports.map((usage) => (
+                          <div key={usage.packageName} className="usage-card">
+                            <div className="usage-header">
+                              <span className="usage-name">{usage.packageName}</span>
+                              {usage.isDeclared ? (
+                                <span
+                                  className={`usage-decl-badge decl-${usage.declarationCategory}`}
+                                >
+                                  {usage.declarationCategory}
+                                </span>
+                              ) : (
+                                <span className="usage-decl-badge undeclared">undeclared</span>
+                              )}
+                            </div>
+                            <div className="usage-imported-by">
+                              Imported in {usage.importedBy.length} location(s):
+                              <ul className="usage-file-list">
+                                {usage.importedBy.slice(0, 3).map((loc, idx) => (
+                                  <li key={idx} className="usage-file-item">
+                                    {loc.file}:{loc.line}
+                                  </li>
+                                ))}
+                                {usage.importedBy.length > 3 && (
+                                  <li className="usage-more">
+                                    + {usage.importedBy.length - 3} more
+                                  </li>
+                                )}
+                              </ul>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+
+                    {/* Builtin Modules Section */}
+                    {inventory && inventory.importedBuiltins.length > 0 && (
+                      <div className="builtins-section">
+                        <h5 className="sub-header-title">Imported Node.js Built-in Modules</h5>
+                        <div className="config-tags-grid">
+                          {inventory.importedBuiltins.map((b) => (
+                            <span key={b.name} className="config-tag">
+                              node:{b.name} ({b.count})
+                            </span>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
 
               {/* Detected Languages Breakdown */}
               <div className="sub-panel">
@@ -437,7 +751,7 @@ function App(): React.JSX.Element {
 
       {/* Footer */}
       <footer className="app-footer">
-        <span>Desktop Host: Modernization Engine • Safe Read-Only Inspection</span>
+        <span>Desktop Host: Modernization Engine • Local & Read-Only Analysis</span>
       </footer>
     </div>
   )

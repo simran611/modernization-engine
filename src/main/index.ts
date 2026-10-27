@@ -2,7 +2,7 @@ import { app, shell, BrowserWindow, ipcMain, dialog } from 'electron'
 import { join } from 'path'
 import { electronApp, optimizer, is } from '@electron-toolkit/utils'
 import icon from '../../resources/icon.png?asset'
-import { inspectProject } from './services/projectScanner'
+import { inspectProject, runCompatibilityAnalysis } from './services/projectScanner'
 
 // Explicitly allowed external destinations (HTTPS only)
 const ALLOWED_EXTERNAL_HOSTNAMES = new Set([
@@ -251,6 +251,41 @@ function registerIpcHandlers(): void {
       }
     } catch (err) {
       console.error('Project re-inspection error:', err)
+      return {
+        success: false,
+        error: err instanceof Error ? err.message : String(err),
+        timestamp: Date.now()
+      }
+    }
+  })
+
+  // Analyze or re-analyze compatibility with a specific target Node.js version
+  ipcMain.handle('app:analyze-compatibility', async (event, targetNodeVersion?: unknown) => {
+    validateIpcSender(event)
+    if (!currentSelectedProjectRoot) {
+      return {
+        success: false,
+        error: 'No project is currently selected',
+        timestamp: Date.now()
+      }
+    }
+
+    // Input validation: ensure targetNodeVersion is a clean version string
+    const sanitizedTarget =
+      typeof targetNodeVersion === 'string' &&
+      /^\d+(\.\d+)?(\.\d+)?$/.test(targetNodeVersion.trim().replace(/^v/, ''))
+        ? targetNodeVersion.trim()
+        : '20.0.0'
+
+    try {
+      const report = await runCompatibilityAnalysis(currentSelectedProjectRoot, sanitizedTarget)
+      return {
+        success: true,
+        data: report,
+        timestamp: Date.now()
+      }
+    } catch (err) {
+      console.error('Compatibility analysis error:', err)
       return {
         success: false,
         error: err instanceof Error ? err.message : String(err),

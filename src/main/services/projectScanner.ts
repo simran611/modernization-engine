@@ -1,6 +1,14 @@
 import * as fs from 'fs'
 import * as path from 'path'
-import type { ProjectSummary, LanguageStat, TestDetails, ScanStats } from '../../preload/index.d'
+import type {
+  ProjectSummary,
+  LanguageStat,
+  TestDetails,
+  ScanStats,
+  CompatibilityReport
+} from '../../preload/index.d'
+import { buildDependencyInventory } from './dependencyScanner.ts'
+import { evaluateCompatibilityRules } from './compatibilityRules.ts'
 
 const MAX_FILES = 5000
 const MAX_DEPTH = 6
@@ -257,7 +265,10 @@ export async function traverseDirectory(rootPath: string): Promise<RawScanResult
 /**
  * Inspects a project directory and produces a structured, safe ProjectSummary.
  */
-export async function inspectProject(rootPath: string): Promise<ProjectSummary> {
+export async function inspectProject(
+  rootPath: string,
+  options?: { targetNodeVersion?: string }
+): Promise<ProjectSummary> {
   const stat = await fs.promises.stat(rootPath)
   if (!stat.isDirectory()) {
     throw new Error(`The selected path is not a directory: ${rootPath}`)
@@ -433,6 +444,12 @@ export async function inspectProject(rootPath: string): Promise<ProjectSummary> 
     ...(scan.truncationReason ? { truncationReason: scan.truncationReason } : {})
   }
 
+  // Build dependency inventory & evaluate deterministic compatibility rules
+  const inventory = await buildDependencyInventory(rootPath, scan.files)
+  const compatibilityReport = evaluateCompatibilityRules(inventory, {
+    targetNodeVersion: options?.targetNodeVersion
+  })
+
   return {
     name: projectName,
     path: rootPath,
@@ -443,6 +460,19 @@ export async function inspectProject(rootPath: string): Promise<ProjectSummary> 
     configFiles: scan.configFiles.sort(),
     hasTests,
     testDetails,
-    scanStats
+    scanStats,
+    compatibilityReport
   }
+}
+
+/**
+ * Re-runs compatibility rules for the selected project with a specified target Node version.
+ */
+export async function runCompatibilityAnalysis(
+  rootPath: string,
+  targetNodeVersion?: string
+): Promise<CompatibilityReport> {
+  const scan = await traverseDirectory(rootPath)
+  const inventory = await buildDependencyInventory(rootPath, scan.files)
+  return evaluateCompatibilityRules(inventory, { targetNodeVersion })
 }
