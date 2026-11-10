@@ -9,7 +9,10 @@ const api: ModernizationEngineAPI = Object.freeze({
   selectAndInspectProject: () => ipcRenderer.invoke('app:select-project'),
   reinspectCurrentProject: () => ipcRenderer.invoke('app:reinspect-current-project'),
   analyzeCompatibility: (targetNodeVersion?: string) =>
-    ipcRenderer.invoke('app:analyze-compatibility', targetNodeVersion)
+    ipcRenderer.invoke('app:analyze-compatibility', targetNodeVersion),
+  getVerificationChecks: () => ipcRenderer.invoke('app:get-verification-checks'),
+  getVerificationHistory: () => ipcRenderer.invoke('app:get-verification-history'),
+  runVerification: (request) => ipcRenderer.invoke('app:run-verification', request)
 })
 
 // Enforce context isolation

@@ -40,6 +40,140 @@ export interface ScanStats {
 export type FindingSeverity = 'error' | 'warning' | 'info'
 export type FindingConfidence = 'confirmed' | 'potential' | 'unverified'
 
+// --- Milestone 3: Verification Contracts ---
+
+export type VerificationCheckType = 'typecheck' | 'test' | 'build'
+export type VerificationStatus = 'pass' | 'fail' | 'timeout' | 'error'
+export type ComparisonStatus =
+  | 'preserved'
+  | 'regression_detected'
+  | 'improved'
+  | 'failed'
+  | 'changed'
+  | 'unavailable'
+  | 'not_comparable'
+
+export type OutputMatchStatus =
+  'exact_match' | 'normalized_match' | 'output_changed' | 'unavailable'
+
+export interface VerificationCheck {
+  id: string
+  name: string
+  description: string
+  type: VerificationCheckType
+  commandDisplay: string
+  executable: string
+  args: string[]
+  expectedResult: string
+  timeoutMs: number
+  requiresApproval: boolean
+  safetyNotes: string
+  isAvailable: boolean
+  availabilityReason?: string
+}
+
+export interface VerificationEnvironment {
+  nodeVersion: string
+  platform: string
+  arch: string
+  osRelease?: string
+}
+
+export interface Baseline {
+  id: string
+  projectId: string
+  projectName: string
+  projectPath: string
+  timestamp: number
+  checkId: string
+  checkName: string
+  checkType: VerificationCheckType
+  commandDisplay: string
+  exitCode: number | null
+  stdout: string
+  stderr: string
+  durationMs: number
+  outputHash: string
+  status: VerificationStatus
+  environment: VerificationEnvironment
+  isImmutable: boolean
+}
+
+export interface CandidateRun {
+  id: string
+  baselineId: string
+  projectId: string
+  projectName: string
+  projectPath: string
+  timestamp: number
+  checkId: string
+  checkName: string
+  checkType: VerificationCheckType
+  commandDisplay: string
+  exitCode: number | null
+  stdout: string
+  stderr: string
+  durationMs: number
+  outputHash: string
+  status: VerificationStatus
+  environment: VerificationEnvironment
+}
+
+export interface ComparisonResult {
+  checkId: string
+  status: ComparisonStatus
+  outputStatus: OutputMatchStatus
+  baselineSummary: {
+    id: string
+    exitCode: number | null
+    status: VerificationStatus
+    durationMs: number
+    timestamp: number
+  }
+  candidateSummary: {
+    id: string
+    exitCode: number | null
+    status: VerificationStatus
+    durationMs: number
+    timestamp: number
+  }
+  exitCodeDiff: {
+    baseline: number | null
+    candidate: number | null
+    changed: boolean
+  }
+  durationDiffMs: number
+  evidence: string[]
+  stdoutSnippet?: {
+    baseline: string
+    candidate: string
+  }
+  stderrSnippet?: {
+    baseline: string
+    candidate: string
+  }
+  suggestedAction: string
+  limitations: string[]
+}
+
+export interface VerificationHistory {
+  baselines: Baseline[]
+  candidateRuns: CandidateRun[]
+  latestComparisons: Record<string, ComparisonResult>
+}
+
+export interface VerificationRunRequest {
+  checkId: string
+  mode: 'baseline' | 'candidate'
+  userApproved: boolean
+}
+
+export interface VerificationRunResult {
+  mode: 'baseline' | 'candidate'
+  record: Baseline | CandidateRun
+  comparison?: ComparisonResult
+}
+
 export interface CompatibilityFinding {
   id: string
   ruleId: string
@@ -129,6 +263,9 @@ export interface ModernizationEngineAPI {
   selectAndInspectProject: () => Promise<IPCResponse<ProjectSelectionResult>>
   reinspectCurrentProject: () => Promise<IPCResponse<ProjectSelectionResult>>
   analyzeCompatibility: (targetNodeVersion?: string) => Promise<IPCResponse<CompatibilityReport>>
+  getVerificationChecks: () => Promise<IPCResponse<VerificationCheck[]>>
+  getVerificationHistory: () => Promise<IPCResponse<VerificationHistory>>
+  runVerification: (request: VerificationRunRequest) => Promise<IPCResponse<VerificationRunResult>>
 }
 
 declare global {

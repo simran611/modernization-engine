@@ -5,7 +5,12 @@ import type {
   ProjectSummary,
   ProjectSelectionResult,
   CompatibilityReport,
-  FindingSeverity
+  FindingSeverity,
+  VerificationCheck,
+  VerificationHistory,
+  Baseline,
+  CandidateRun,
+  VerificationRunResult
 } from '../../preload/index.d'
 
 const TARGET_NODE_OPTIONS = [
@@ -33,8 +38,23 @@ function App(): React.JSX.Element {
   // Milestone 2 Compatibility & Inventory State
   const [targetNodeVersion, setTargetNodeVersion] = useState<string>('20.0.0')
   const [isAnalyzingTarget, setIsAnalyzingTarget] = useState<boolean>(false)
-  const [activeTab, setActiveTab] = useState<'findings' | 'declared' | 'graph'>('findings')
+  const [activeTab, setActiveTab] = useState<'findings' | 'declared' | 'graph' | 'verification'>(
+    'findings'
+  )
   const [severityFilter, setSeverityFilter] = useState<'all' | FindingSeverity>('all')
+
+  // Milestone 3 Verification State
+  const [verificationChecks, setVerificationChecks] = useState<VerificationCheck[]>([])
+  const [verificationHistory, setVerificationHistory] = useState<VerificationHistory | null>(null)
+  const [selectedCheckId, setSelectedCheckId] = useState<string>('check:typecheck')
+  const [showApprovalModal, setShowApprovalModal] = useState<boolean>(false)
+  const [approvalAcknowledged, setApprovalAcknowledged] = useState<boolean>(false)
+  const [isRunningVerification, setIsRunningVerification] = useState<boolean>(false)
+  const [verificationError, setVerificationError] = useState<string | null>(null)
+  const [viewingOutputRecord, setViewingOutputRecord] = useState<Baseline | CandidateRun | null>(
+    null
+  )
+  const [outputTab, setOutputTab] = useState<'stdout' | 'stderr'>('stdout')
 
   useEffect(() => {
     let isMounted = true
@@ -56,6 +76,67 @@ function App(): React.JSX.Element {
     }
   }, [])
 
+  const loadVerificationData = async (): Promise<void> => {
+    if (!window.api?.getVerificationChecks || !window.api?.getVerificationHistory) return
+    try {
+      const [checksRes, historyRes] = await Promise.all([
+        window.api.getVerificationChecks(),
+        window.api.getVerificationHistory()
+      ])
+      if (checksRes.success && checksRes.data) {
+        setVerificationChecks(checksRes.data)
+        if (checksRes.data.length > 0 && !checksRes.data.some((c) => c.id === selectedCheckId)) {
+          const firstAvail = checksRes.data.find((c) => c.isAvailable)
+          setSelectedCheckId(firstAvail ? firstAvail.id : checksRes.data[0].id)
+        }
+      }
+      if (historyRes.success && historyRes.data) {
+        setVerificationHistory(historyRes.data)
+      }
+    } catch (err) {
+      console.error('Failed to load verification info:', err)
+    }
+  }
+
+  const handleExecuteVerification = async (mode: 'baseline' | 'candidate'): Promise<void> => {
+    if (!approvalAcknowledged) {
+      setVerificationError('You must explicitly approve child process execution before running.')
+      return
+    }
+    if (!window.api?.runVerification) {
+      setVerificationError('runVerification API is unavailable.')
+      return
+    }
+
+    setIsRunningVerification(true)
+    setVerificationError(null)
+
+    try {
+      const res: IPCResponse<VerificationRunResult> = await window.api.runVerification({
+        checkId: selectedCheckId,
+        mode,
+        userApproved: true
+      })
+
+      if (res.success && res.data) {
+        setShowApprovalModal(false)
+        setApprovalAcknowledged(false)
+        if (window.api?.getVerificationHistory) {
+          const histRes = await window.api.getVerificationHistory()
+          if (histRes.success && histRes.data) {
+            setVerificationHistory(histRes.data)
+          }
+        }
+      } else {
+        setVerificationError(res.error || 'Verification check execution failed.')
+      }
+    } catch (err) {
+      setVerificationError(err instanceof Error ? err.message : String(err))
+    } finally {
+      setIsRunningVerification(false)
+    }
+  }
+
   const handleOpenProject = async (): Promise<void> => {
     if (!window.api || typeof window.api.selectAndInspectProject !== 'function') {
       setScanError('API error: selectAndInspectProject is not available.')
@@ -75,6 +156,7 @@ function App(): React.JSX.Element {
         } else if (res.data.project) {
           setProject(res.data.project)
           setWasCancelled(false)
+          loadVerificationData()
         }
       } else {
         setScanError(res.error || 'Failed to inspect project directory.')
@@ -100,6 +182,7 @@ function App(): React.JSX.Element {
 
       if (res.success && res.data && res.data.project) {
         setProject(res.data.project)
+        loadVerificationData()
       } else {
         setScanError(res.error || 'Failed to re-scan project directory.')
       }
@@ -173,7 +256,9 @@ function App(): React.JSX.Element {
       {/* Header */}
       <header className="app-header">
         <div className="header-meta">
-          <div className="header-badge">Milestone 2 • Evidence-Based Risk Analysis</div>
+          <div className="header-badge">
+            Milestone 3 • Baseline Capture & Behavioral Verification
+          </div>
           <button
             className="btn-text-toggle"
             onClick={() => setShowSecurityDetails(!showSecurityDetails)}
@@ -365,6 +450,12 @@ function App(): React.JSX.Element {
                     onClick={() => setActiveTab('graph')}
                   >
                     Import Graph & Imports ({inventory?.externalImports.length || 0})
+                  </button>
+                  <button
+                    className={`tab-btn ${activeTab === 'verification' ? 'active' : ''}`}
+                    onClick={() => setActiveTab('verification')}
+                  >
+                    Behavioral Verification ({verificationHistory?.baselines.length || 0})
                   </button>
                 </div>
 
@@ -592,6 +683,497 @@ function App(): React.JSX.Element {
                     )}
                   </div>
                 )}
+
+                {/* TAB 4: Baseline Capture & Behavioral Verification */}
+                {activeTab === 'verification' && (
+                  <div className="tab-pane verification-pane">
+                    <div className="verification-intro-box">
+                      <div className="vintro-text">
+                        <h4 className="vintro-title">Behavioral Verification & Baseline Capture</h4>
+                        <p className="vintro-desc">
+                          Empirical safety layer that captures observable outputs, durations, and
+                          exit codes produced by approved project verification commands. Test
+                          candidate modernizations against your baseline to detect regressions.
+                        </p>
+                      </div>
+                      <button
+                        className="btn-secondary"
+                        onClick={loadVerificationData}
+                        title="Reload checks and history"
+                      >
+                        Refresh Verification
+                      </button>
+                    </div>
+
+                    {/* Section 1: Available Verification Checks */}
+                    <div className="verification-section">
+                      <h5 className="sub-header-title">1. Available Verification Checks</h5>
+                      <div className="verification-checks-grid">
+                        {verificationChecks.map((check) => {
+                          const baselinesForThis = (verificationHistory?.baselines || []).filter(
+                            (b) => b.checkId === check.id
+                          )
+                          const latestBase = baselinesForThis[baselinesForThis.length - 1]
+                          const isSelected = selectedCheckId === check.id
+
+                          return (
+                            <div
+                              key={check.id}
+                              className={`vcheck-card ${isSelected ? 'selected' : ''} ${!check.isAvailable ? 'disabled' : ''}`}
+                              onClick={() => {
+                                if (check.isAvailable) setSelectedCheckId(check.id)
+                              }}
+                            >
+                              <div className="vcheck-top">
+                                <span className="vcheck-name">{check.name}</span>
+                                <div className="vcheck-badges">
+                                  {check.isAvailable ? (
+                                    <span className="badge-avail available">Available</span>
+                                  ) : (
+                                    <span
+                                      className="badge-avail unavailable"
+                                      title={check.availabilityReason}
+                                    >
+                                      Unavailable
+                                    </span>
+                                  )}
+                                  {check.requiresApproval && (
+                                    <span className="badge-approval">Requires Approval</span>
+                                  )}
+                                </div>
+                              </div>
+
+                              <p className="vcheck-desc">{check.description}</p>
+
+                              <div className="vcheck-cmd-box">
+                                <span className="cmd-label">Command:</span>
+                                <code className="cmd-code">{check.commandDisplay}</code>
+                              </div>
+
+                              <div className="vcheck-meta-row">
+                                <span className="vcheck-meta-item">
+                                  Timeout: {check.timeoutMs / 1000}s
+                                </span>
+                                <span className="vcheck-meta-item">
+                                  {latestBase ? (
+                                    <span className="has-baseline-tag">
+                                      Baseline: {latestBase.status.toUpperCase()} (
+                                      {latestBase.exitCode ?? 'none'})
+                                    </span>
+                                  ) : (
+                                    <span className="no-baseline-tag">No baseline</span>
+                                  )}
+                                </span>
+                              </div>
+
+                              <div className="vcheck-actions">
+                                <button
+                                  className="btn-primary vcheck-btn"
+                                  disabled={!check.isAvailable}
+                                  onClick={(e) => {
+                                    e.stopPropagation()
+                                    setSelectedCheckId(check.id)
+                                    setApprovalAcknowledged(false)
+                                    setVerificationError(null)
+                                    setShowApprovalModal(true)
+                                  }}
+                                >
+                                  Review & Execute...
+                                </button>
+                              </div>
+                            </div>
+                          )
+                        })}
+                      </div>
+                    </div>
+
+                    {/* Section 2: Observable Pipeline & Comparison View */}
+                    {(() => {
+                      const activeCheck = verificationChecks.find((c) => c.id === selectedCheckId)
+                      const baselinesForCheck = (verificationHistory?.baselines || []).filter(
+                        (b) => b.checkId === selectedCheckId
+                      )
+                      const activeBaseline = baselinesForCheck[baselinesForCheck.length - 1]
+
+                      const candidatesForCheck = (verificationHistory?.candidateRuns || []).filter(
+                        (c) => c.checkId === selectedCheckId
+                      )
+                      const activeCandidate = candidatesForCheck[candidatesForCheck.length - 1]
+
+                      const activeComparison =
+                        verificationHistory?.latestComparisons[selectedCheckId]
+
+                      return (
+                        <div className="verification-section">
+                          <div className="section-title-row">
+                            <h5 className="sub-header-title">
+                              2. Verification Pipeline & Comparison (
+                              {activeCheck?.name || selectedCheckId})
+                            </h5>
+                          </div>
+
+                          {!activeBaseline ? (
+                            <div className="no-baseline-box">
+                              <div className="no-base-icon">🛡️</div>
+                              <h5 className="no-base-title">No Baseline Captured for this Check</h5>
+                              <p className="no-base-desc">
+                                Capture an immutable baseline snapshot of observable check outputs
+                                before modifying your codebase.
+                              </p>
+                              {activeCheck?.isAvailable && (
+                                <button
+                                  className="btn-primary"
+                                  onClick={() => {
+                                    setApprovalAcknowledged(false)
+                                    setVerificationError(null)
+                                    setShowApprovalModal(true)
+                                  }}
+                                >
+                                  Capture Baseline for {activeCheck.name}
+                                </button>
+                              )}
+                            </div>
+                          ) : (
+                            <div className="pipeline-container">
+                              {/* Pipeline Cards: Baseline -> Candidate */}
+                              <div className="pipeline-flow-cards">
+                                {/* BASELINE CARD */}
+                                <div className="pipeline-card baseline-card">
+                                  <div className="pcard-header">
+                                    <span className="pcard-badge baseline-tag">BASELINE</span>
+                                    <span
+                                      className={`pcard-status-badge status-${activeBaseline.status}`}
+                                    >
+                                      {activeBaseline.status.toUpperCase()}
+                                    </span>
+                                  </div>
+
+                                  <div className="pcard-body">
+                                    <div className="pcard-row">
+                                      <span className="pcard-label">Command:</span>
+                                      <code className="pcard-code">
+                                        {activeBaseline.commandDisplay}
+                                      </code>
+                                    </div>
+                                    <div className="pcard-row">
+                                      <span className="pcard-label">Exit Code:</span>
+                                      <span className="pcard-val font-mono">
+                                        {activeBaseline.exitCode ?? 'none'}
+                                      </span>
+                                    </div>
+                                    <div className="pcard-row">
+                                      <span className="pcard-label">Duration:</span>
+                                      <span className="pcard-val">
+                                        {(activeBaseline.durationMs / 1000).toFixed(2)}s (
+                                        {activeBaseline.durationMs}ms)
+                                      </span>
+                                    </div>
+                                    <div className="pcard-row">
+                                      <span className="pcard-label">Environment:</span>
+                                      <span className="pcard-val">
+                                        Node.js v{activeBaseline.environment.nodeVersion} (
+                                        {activeBaseline.environment.platform})
+                                      </span>
+                                    </div>
+                                    <div className="pcard-row">
+                                      <span className="pcard-label">Captured At:</span>
+                                      <span className="pcard-val">
+                                        {new Date(activeBaseline.timestamp).toLocaleTimeString()}
+                                      </span>
+                                    </div>
+                                  </div>
+
+                                  <div className="pcard-footer">
+                                    <button
+                                      className="btn-secondary btn-small"
+                                      onClick={() => {
+                                        setViewingOutputRecord(activeBaseline)
+                                        setOutputTab('stdout')
+                                      }}
+                                    >
+                                      Inspect Output ({activeBaseline.stdout.length} B)
+                                    </button>
+                                  </div>
+                                </div>
+
+                                {/* PIPELINE ARROW */}
+                                <div className="pipeline-connector">
+                                  <div className="connector-arrow">➔</div>
+                                  <div className="connector-label">Compare Behavior</div>
+                                </div>
+
+                                {/* CANDIDATE CARD */}
+                                <div className="pipeline-card candidate-card">
+                                  <div className="pcard-header">
+                                    <span className="pcard-badge candidate-tag">CANDIDATE</span>
+                                    {activeCandidate ? (
+                                      <span
+                                        className={`pcard-status-badge status-${activeCandidate.status}`}
+                                      >
+                                        {activeCandidate.status.toUpperCase()}
+                                      </span>
+                                    ) : (
+                                      <span className="pcard-status-badge status-awaiting">
+                                        AWAITING RUN
+                                      </span>
+                                    )}
+                                  </div>
+
+                                  {activeCandidate ? (
+                                    <>
+                                      <div className="pcard-body">
+                                        <div className="pcard-row">
+                                          <span className="pcard-label">Command:</span>
+                                          <code className="pcard-code">
+                                            {activeCandidate.commandDisplay}
+                                          </code>
+                                        </div>
+                                        <div className="pcard-row">
+                                          <span className="pcard-label">Exit Code:</span>
+                                          <span className="pcard-val font-mono">
+                                            {activeCandidate.exitCode ?? 'none'}
+                                          </span>
+                                        </div>
+                                        <div className="pcard-row">
+                                          <span className="pcard-label">Duration:</span>
+                                          <span className="pcard-val">
+                                            {(activeCandidate.durationMs / 1000).toFixed(2)}s (
+                                            {activeCandidate.durationMs}ms)
+                                          </span>
+                                        </div>
+                                        <div className="pcard-row">
+                                          <span className="pcard-label">Environment:</span>
+                                          <span className="pcard-val">
+                                            Node.js v{activeCandidate.environment.nodeVersion} (
+                                            {activeCandidate.environment.platform})
+                                          </span>
+                                        </div>
+                                        <div className="pcard-row">
+                                          <span className="pcard-label">Executed At:</span>
+                                          <span className="pcard-val">
+                                            {new Date(
+                                              activeCandidate.timestamp
+                                            ).toLocaleTimeString()}
+                                          </span>
+                                        </div>
+                                      </div>
+
+                                      <div className="pcard-footer">
+                                        <button
+                                          className="btn-secondary btn-small"
+                                          onClick={() => {
+                                            setViewingOutputRecord(activeCandidate)
+                                            setOutputTab('stdout')
+                                          }}
+                                        >
+                                          Inspect Output ({activeCandidate.stdout.length} B)
+                                        </button>
+                                      </div>
+                                    </>
+                                  ) : (
+                                    <div className="pcard-empty-candidate">
+                                      <p className="empty-cand-text">
+                                        No candidate run executed yet. Make code updates in your
+                                        project, then execute a candidate run to compare results.
+                                      </p>
+                                      <button
+                                        className="btn-primary btn-small"
+                                        onClick={() => {
+                                          setApprovalAcknowledged(false)
+                                          setVerificationError(null)
+                                          setShowApprovalModal(true)
+                                        }}
+                                      >
+                                        Run Candidate Verification...
+                                      </button>
+                                    </div>
+                                  )}
+                                </div>
+                              </div>
+
+                              {/* COMPARISON VERDICT & EVIDENCE SECTION */}
+                              {activeComparison && (
+                                <div
+                                  className={`comparison-verdict-box verdict-${activeComparison.status}`}
+                                >
+                                  <div className="verdict-header">
+                                    <div className="verdict-title-group">
+                                      <span
+                                        className={`verdict-badge badge-${activeComparison.status}`}
+                                      >
+                                        {activeComparison.status.replace('_', ' ').toUpperCase()}
+                                      </span>
+                                      <span className="verdict-output-match">
+                                        Output:{' '}
+                                        {activeComparison.outputStatus
+                                          .replace('_', ' ')
+                                          .toUpperCase()}
+                                      </span>
+                                    </div>
+                                    <span className="verdict-duration-diff">
+                                      Duration Delta:{' '}
+                                      {activeComparison.durationDiffMs >= 0 ? '+' : ''}
+                                      {activeComparison.durationDiffMs}ms
+                                    </span>
+                                  </div>
+
+                                  <div className="verdict-action-box">
+                                    <strong>Suggested Action:</strong>{' '}
+                                    {activeComparison.suggestedAction}
+                                  </div>
+
+                                  {/* Evidence Trail */}
+                                  <div className="verdict-evidence-section">
+                                    <h6 className="evidence-header-title">
+                                      Observed Evidence Trail
+                                    </h6>
+                                    <ul className="evidence-list">
+                                      {activeComparison.evidence.map((item, idx) => (
+                                        <li key={idx} className="evidence-item">
+                                          {item}
+                                        </li>
+                                      ))}
+                                    </ul>
+                                  </div>
+
+                                  {/* Output Snippets Comparison */}
+                                  {activeComparison.stdoutSnippet && (
+                                    <div className="snippets-section">
+                                      <h6 className="evidence-header-title">
+                                        Stdout Output Snippet Comparison
+                                      </h6>
+                                      <div className="snippets-grid">
+                                        <div className="snippet-box">
+                                          <div className="snippet-title">Baseline Snippet:</div>
+                                          <pre className="snippet-pre">
+                                            {activeComparison.stdoutSnippet.baseline ||
+                                              '(empty stdout)'}
+                                          </pre>
+                                        </div>
+                                        <div className="snippet-box">
+                                          <div className="snippet-title">Candidate Snippet:</div>
+                                          <pre className="snippet-pre">
+                                            {activeComparison.stdoutSnippet.candidate ||
+                                              '(empty stdout)'}
+                                          </pre>
+                                        </div>
+                                      </div>
+                                    </div>
+                                  )}
+
+                                  {/* Explicit Limitations Callout */}
+                                  <div className="verdict-limitations-box">
+                                    <span className="lim-icon">⚠️</span>
+                                    <div className="lim-content">
+                                      <strong>Behavioral Verification Limitations:</strong>
+                                      <ul className="lim-list">
+                                        {activeComparison.limitations.map((lim, idx) => (
+                                          <li key={idx}>{lim}</li>
+                                        ))}
+                                      </ul>
+                                    </div>
+                                  </div>
+                                </div>
+                              )}
+                            </div>
+                          )}
+                        </div>
+                      )
+                    })()}
+
+                    {/* Section 3: Verification History Log */}
+                    <div className="verification-section">
+                      <h5 className="sub-header-title">3. Verification History Log</h5>
+                      {!verificationHistory ||
+                      (verificationHistory.baselines.length === 0 &&
+                        verificationHistory.candidateRuns.length === 0) ? (
+                        <div className="empty-sub">No verification runs recorded yet.</div>
+                      ) : (
+                        <div className="vhistory-table-wrapper">
+                          <table className="dep-table vhistory-table">
+                            <thead>
+                              <tr>
+                                <th>Type</th>
+                                <th>Check Name</th>
+                                <th>Status</th>
+                                <th>Exit Code</th>
+                                <th>Duration</th>
+                                <th>Timestamp</th>
+                                <th>Actions</th>
+                              </tr>
+                            </thead>
+                            <tbody>
+                              {verificationHistory.baselines.map((b) => (
+                                <tr key={b.id}>
+                                  <td>
+                                    <span className="pcard-badge baseline-tag">Baseline</span>
+                                  </td>
+                                  <td>
+                                    <strong>{b.checkName}</strong>
+                                    <div className="font-mono text-muted text-small">
+                                      {b.commandDisplay}
+                                    </div>
+                                  </td>
+                                  <td>
+                                    <span className={`status-pill status-${b.status}`}>
+                                      {b.status.toUpperCase()}
+                                    </span>
+                                  </td>
+                                  <td className="font-mono">{b.exitCode ?? 'none'}</td>
+                                  <td>{b.durationMs}ms</td>
+                                  <td>{new Date(b.timestamp).toLocaleString()}</td>
+                                  <td>
+                                    <button
+                                      className="btn-text-action"
+                                      onClick={() => {
+                                        setViewingOutputRecord(b)
+                                        setOutputTab('stdout')
+                                      }}
+                                    >
+                                      View Output
+                                    </button>
+                                  </td>
+                                </tr>
+                              ))}
+                              {verificationHistory.candidateRuns.map((c) => (
+                                <tr key={c.id}>
+                                  <td>
+                                    <span className="pcard-badge candidate-tag">Candidate</span>
+                                  </td>
+                                  <td>
+                                    <strong>{c.checkName}</strong>
+                                    <div className="font-mono text-muted text-small">
+                                      {c.commandDisplay}
+                                    </div>
+                                  </td>
+                                  <td>
+                                    <span className={`status-pill status-${c.status}`}>
+                                      {c.status.toUpperCase()}
+                                    </span>
+                                  </td>
+                                  <td className="font-mono">{c.exitCode ?? 'none'}</td>
+                                  <td>{c.durationMs}ms</td>
+                                  <td>{new Date(c.timestamp).toLocaleString()}</td>
+                                  <td>
+                                    <button
+                                      className="btn-text-action"
+                                      onClick={() => {
+                                        setViewingOutputRecord(c)
+                                        setOutputTab('stdout')
+                                      }}
+                                    >
+                                      View Output
+                                    </button>
+                                  </td>
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                )}
               </div>
 
               {/* Detected Languages Breakdown */}
@@ -748,6 +1330,198 @@ function App(): React.JSX.Element {
           </section>
         )}
       </main>
+
+      {/* Safety Review & Approval Modal */}
+      {showApprovalModal &&
+        (() => {
+          const checkToApprove = verificationChecks.find((c) => c.id === selectedCheckId)
+          const baselinesForCheck = (verificationHistory?.baselines || []).filter(
+            (b) => b.checkId === selectedCheckId
+          )
+          const hasExistingBaseline = baselinesForCheck.length > 0
+
+          return (
+            <div className="modal-backdrop">
+              <div className="approval-modal">
+                <div className="modal-header">
+                  <div className="modal-title-group">
+                    <span className="modal-badge-amber">SECURITY & EXPLICIT APPROVAL</span>
+                    <h3 className="modal-title">
+                      Approve Check Execution: {checkToApprove?.name || selectedCheckId}
+                    </h3>
+                  </div>
+                  <button
+                    className="modal-close-btn"
+                    onClick={() => {
+                      if (!isRunningVerification) setShowApprovalModal(false)
+                    }}
+                    disabled={isRunningVerification}
+                  >
+                    ✕
+                  </button>
+                </div>
+
+                <div className="modal-body">
+                  <p className="modal-intro">
+                    Modernization Engine requires explicit user consent before executing any child
+                    process. Review the execution definition below:
+                  </p>
+
+                  <div className="approval-spec-card">
+                    <div className="aspec-row">
+                      <span className="aspec-label">Target Check:</span>
+                      <span className="aspec-val font-bold">{checkToApprove?.name}</span>
+                    </div>
+                    <div className="aspec-row">
+                      <span className="aspec-label">Target Executable:</span>
+                      <code className="aspec-code">{checkToApprove?.executable}</code>
+                    </div>
+                    <div className="aspec-row">
+                      <span className="aspec-label">Arguments Array:</span>
+                      <code className="aspec-code">
+                        [{checkToApprove?.args.map((a) => `"${a}"`).join(', ')}]
+                      </code>
+                    </div>
+                    <div className="aspec-row">
+                      <span className="aspec-label">Full Command:</span>
+                      <code className="aspec-code">{checkToApprove?.commandDisplay}</code>
+                    </div>
+                    <div className="aspec-row">
+                      <span className="aspec-label">Working Directory:</span>
+                      <span className="aspec-val font-mono">{project?.path}</span>
+                    </div>
+                    <div className="aspec-row">
+                      <span className="aspec-label">Timeout Limit:</span>
+                      <span className="aspec-val">
+                        {(checkToApprove?.timeoutMs || 30000) / 1000} seconds
+                      </span>
+                    </div>
+                    <div className="aspec-row">
+                      <span className="aspec-label">Safety Disclosure:</span>
+                      <span className="aspec-val text-muted">{checkToApprove?.safetyNotes}</span>
+                    </div>
+                  </div>
+
+                  <div className="security-notice-box">
+                    <div className="sec-notice-icon">⚠️</div>
+                    <div className="sec-notice-text">
+                      <strong>Process Safety & Sandbox Limitation:</strong>
+                      <br />
+                      Child processes are spawned with <code>shell: false</code>, argument arrays,
+                      and an allowlist of approved binaries. Arbitrary shell concatenation is
+                      blocked. However, OS-level containerization is not yet active in this
+                      milestone. Repository code will run with local user permissions on your host
+                      machine.
+                    </div>
+                  </div>
+
+                  {verificationError && (
+                    <div className="modal-error-banner">
+                      <span className="modal-error-icon">✕</span>
+                      <span>{verificationError}</span>
+                    </div>
+                  )}
+
+                  <label className="approval-checkbox-label">
+                    <input
+                      type="checkbox"
+                      className="approval-checkbox"
+                      checked={approvalAcknowledged}
+                      onChange={(e) => setApprovalAcknowledged(e.target.checked)}
+                      disabled={isRunningVerification}
+                    />
+                    <span>
+                      I have reviewed the command and explicitly approve running this verification
+                      check on my machine.
+                    </span>
+                  </label>
+                </div>
+
+                <div className="modal-footer">
+                  <button
+                    className="btn-secondary"
+                    onClick={() => setShowApprovalModal(false)}
+                    disabled={isRunningVerification}
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    className="btn-primary"
+                    disabled={!approvalAcknowledged || isRunningVerification}
+                    onClick={() => handleExecuteVerification('baseline')}
+                  >
+                    {isRunningVerification ? 'Executing...' : 'Capture Baseline'}
+                  </button>
+                  {hasExistingBaseline && (
+                    <button
+                      className="btn-accent"
+                      disabled={!approvalAcknowledged || isRunningVerification}
+                      onClick={() => handleExecuteVerification('candidate')}
+                    >
+                      {isRunningVerification ? 'Executing...' : 'Run Candidate Verification'}
+                    </button>
+                  )}
+                </div>
+              </div>
+            </div>
+          )
+        })()}
+
+      {/* Output Inspection Modal */}
+      {viewingOutputRecord && (
+        <div className="modal-backdrop">
+          <div className="output-modal">
+            <div className="modal-header">
+              <div className="modal-title-group">
+                <span className="modal-badge-blue">PROCESS OUTPUT INSPECTOR</span>
+                <h3 className="modal-title">
+                  {viewingOutputRecord.checkName} ({viewingOutputRecord.commandDisplay})
+                </h3>
+                <span className="modal-subtitle">
+                  Exit Code: {viewingOutputRecord.exitCode ?? 'none'} • Duration:{' '}
+                  {viewingOutputRecord.durationMs}ms • Status:{' '}
+                  {viewingOutputRecord.status.toUpperCase()}
+                </span>
+              </div>
+              <button className="modal-close-btn" onClick={() => setViewingOutputRecord(null)}>
+                ✕
+              </button>
+            </div>
+
+            <div className="output-modal-tabs">
+              <button
+                className={`output-tab-btn ${outputTab === 'stdout' ? 'active' : ''}`}
+                onClick={() => setOutputTab('stdout')}
+              >
+                Standard Output (stdout) ({viewingOutputRecord.stdout.length} bytes)
+              </button>
+              <button
+                className={`output-tab-btn ${outputTab === 'stderr' ? 'active' : ''}`}
+                onClick={() => setOutputTab('stderr')}
+              >
+                Standard Error (stderr) ({viewingOutputRecord.stderr.length} bytes)
+              </button>
+            </div>
+
+            <div className="output-modal-body">
+              <pre className="raw-output-pre">
+                {outputTab === 'stdout'
+                  ? viewingOutputRecord.stdout || '(no stdout output produced)'
+                  : viewingOutputRecord.stderr || '(no stderr output produced)'}
+              </pre>
+            </div>
+
+            <div className="modal-footer">
+              <span className="output-hash-label">
+                SHA-256 Fingerprint: <code>{viewingOutputRecord.outputHash}</code>
+              </span>
+              <button className="btn-secondary" onClick={() => setViewingOutputRecord(null)}>
+                Close
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Footer */}
       <footer className="app-footer">

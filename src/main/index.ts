@@ -3,6 +3,11 @@ import { join } from 'path'
 import { electronApp, optimizer, is } from '@electron-toolkit/utils'
 import icon from '../../resources/icon.png?asset'
 import { inspectProject, runCompatibilityAnalysis } from './services/projectScanner'
+import { detectVerificationChecks } from './services/verificationDetector'
+import { executeVerificationCheck } from './services/verificationRunner'
+import { compareBaselineAndCandidate } from './services/verificationComparator'
+import { loadHistory, saveBaseline, saveCandidateRun } from './services/verificationStorage'
+import type { Baseline, CandidateRun, VerificationRunRequest } from '../preload/index.d'
 
 // Explicitly allowed external destinations (HTTPS only)
 const ALLOWED_EXTERNAL_HOSTNAMES = new Set([
@@ -286,6 +291,225 @@ function registerIpcHandlers(): void {
       }
     } catch (err) {
       console.error('Compatibility analysis error:', err)
+      return {
+        success: false,
+        error: err instanceof Error ? err.message : String(err),
+        timestamp: Date.now()
+      }
+    }
+  })
+
+  // Get available verification checks for active project
+  ipcMain.handle('app:get-verification-checks', async (event) => {
+    validateIpcSender(event)
+    if (!currentSelectedProjectRoot) {
+      return {
+        success: false,
+        error: 'No project is currently selected',
+        timestamp: Date.now()
+      }
+    }
+
+    try {
+      const checks = await detectVerificationChecks(currentSelectedProjectRoot)
+      return {
+        success: true,
+        data: checks,
+        timestamp: Date.now()
+      }
+    } catch (err) {
+      console.error('Get verification checks error:', err)
+      return {
+        success: false,
+        error: err instanceof Error ? err.message : String(err),
+        timestamp: Date.now()
+      }
+    }
+  })
+
+  // Load verification history (baselines, candidate runs, and comparisons)
+  ipcMain.handle('app:get-verification-history', async (event) => {
+    validateIpcSender(event)
+    if (!currentSelectedProjectRoot) {
+      return {
+        success: false,
+        error: 'No project is currently selected',
+        timestamp: Date.now()
+      }
+    }
+
+    try {
+      const history = await loadHistory(currentSelectedProjectRoot)
+      return {
+        success: true,
+        data: history,
+        timestamp: Date.now()
+      }
+    } catch (err) {
+      console.error('Get verification history error:', err)
+      return {
+        success: false,
+        error: err instanceof Error ? err.message : String(err),
+        timestamp: Date.now()
+      }
+    }
+  })
+
+  // Safely execute an approved verification check (baseline capture or candidate comparison)
+  ipcMain.handle('app:run-verification', async (event, request?: unknown) => {
+    validateIpcSender(event)
+    if (!currentSelectedProjectRoot) {
+      return {
+        success: false,
+        error: 'No project is currently selected',
+        timestamp: Date.now()
+      }
+    }
+
+    // Strict input validation
+    if (!request || typeof request !== 'object') {
+      return {
+        success: false,
+        error: 'Invalid request payload: expected an object.',
+        timestamp: Date.now()
+      }
+    }
+
+    const { checkId, mode, userApproved } = request as Partial<VerificationRunRequest>
+
+    if (userApproved !== true) {
+      return {
+        success: false,
+        error:
+          'Execution rejected: explicit user approval is strictly required before running verification checks.',
+        timestamp: Date.now()
+      }
+    }
+
+    if (mode !== 'baseline' && mode !== 'candidate') {
+      return {
+        success: false,
+        error: `Invalid mode "${mode}": expected "baseline" or "candidate".`,
+        timestamp: Date.now()
+      }
+    }
+
+    if (typeof checkId !== 'string' || checkId.trim().length === 0) {
+      return {
+        success: false,
+        error: 'Invalid checkId: must be a non-empty string.',
+        timestamp: Date.now()
+      }
+    }
+
+    try {
+      // Find matching check from available checks - NEVER accept arbitrary commands from renderer
+      const availableChecks = await detectVerificationChecks(currentSelectedProjectRoot)
+      const targetCheck = availableChecks.find((c) => c.id === checkId)
+
+      if (!targetCheck) {
+        return {
+          success: false,
+          error: `Unrecognized check ID: "${checkId}". Arbitrary command execution is prohibited.`,
+          timestamp: Date.now()
+        }
+      }
+
+      if (!targetCheck.isAvailable) {
+        return {
+          success: false,
+          error: `Verification check "${targetCheck.name}" is not available: ${targetCheck.availabilityReason}`,
+          timestamp: Date.now()
+        }
+      }
+
+      // Execute in isolated, safe child process
+      const execResult = await executeVerificationCheck(currentSelectedProjectRoot, targetCheck)
+
+      const projectName =
+        currentSelectedProjectRoot.split(/[\\/]/).filter(Boolean).pop() || 'project'
+      const runId = `${mode}_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`
+
+      if (mode === 'baseline') {
+        const baseline: Baseline = {
+          id: runId,
+          projectId: projectName,
+          projectName,
+          projectPath: currentSelectedProjectRoot,
+          timestamp: Date.now(),
+          checkId: targetCheck.id,
+          checkName: targetCheck.name,
+          checkType: targetCheck.type,
+          commandDisplay: targetCheck.commandDisplay,
+          exitCode: execResult.exitCode,
+          stdout: execResult.stdout,
+          stderr: execResult.stderr,
+          durationMs: execResult.durationMs,
+          outputHash: execResult.outputHash,
+          status: execResult.status,
+          environment: execResult.environment,
+          isImmutable: true
+        }
+
+        await saveBaseline(currentSelectedProjectRoot, baseline)
+
+        return {
+          success: true,
+          data: {
+            mode: 'baseline',
+            record: baseline
+          },
+          timestamp: Date.now()
+        }
+      } else {
+        // Candidate run: compare with latest baseline for this check
+        const history = await loadHistory(currentSelectedProjectRoot)
+        const baselinesForCheck = history.baselines.filter((b) => b.checkId === targetCheck.id)
+        const latestBaseline = baselinesForCheck[baselinesForCheck.length - 1]
+
+        if (!latestBaseline) {
+          return {
+            success: false,
+            error: `Cannot run candidate verification: No baseline captured yet for "${targetCheck.name}". Capture a baseline first.`,
+            timestamp: Date.now()
+          }
+        }
+
+        const candidateRun: CandidateRun = {
+          id: runId,
+          baselineId: latestBaseline.id,
+          projectId: projectName,
+          projectName,
+          projectPath: currentSelectedProjectRoot,
+          timestamp: Date.now(),
+          checkId: targetCheck.id,
+          checkName: targetCheck.name,
+          checkType: targetCheck.type,
+          commandDisplay: targetCheck.commandDisplay,
+          exitCode: execResult.exitCode,
+          stdout: execResult.stdout,
+          stderr: execResult.stderr,
+          durationMs: execResult.durationMs,
+          outputHash: execResult.outputHash,
+          status: execResult.status,
+          environment: execResult.environment
+        }
+
+        const comparison = compareBaselineAndCandidate(latestBaseline, candidateRun)
+        await saveCandidateRun(currentSelectedProjectRoot, candidateRun, comparison)
+
+        return {
+          success: true,
+          data: {
+            mode: 'candidate',
+            record: candidateRun,
+            comparison
+          },
+          timestamp: Date.now()
+        }
+      }
+    } catch (err) {
+      console.error('Run verification error:', err)
       return {
         success: false,
         error: err instanceof Error ? err.message : String(err),
