@@ -378,6 +378,11 @@ export async function buildDependencyInventory(
     files: Array.from(data.files)
   }))
 
+  const localGraph: Record<string, string[]> = {}
+  for (const [file, neighbors] of localAdjacency.entries()) {
+    localGraph[file] = Array.from(neighbors)
+  }
+
   return {
     declaredDependencies,
     engines,
@@ -390,6 +395,7 @@ export async function buildDependencyInventory(
     unresolvedImports,
     cyclicImports,
     importedBuiltins,
+    localGraph,
     stats: {
       totalFilesParsed: codeFiles.length,
       totalImportStatements,

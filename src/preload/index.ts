@@ -12,7 +12,11 @@ const api: ModernizationEngineAPI = Object.freeze({
     ipcRenderer.invoke('app:analyze-compatibility', targetNodeVersion),
   getVerificationChecks: () => ipcRenderer.invoke('app:get-verification-checks'),
   getVerificationHistory: () => ipcRenderer.invoke('app:get-verification-history'),
-  runVerification: (request) => ipcRenderer.invoke('app:run-verification', request)
+  runVerification: (request) => ipcRenderer.invoke('app:run-verification', request),
+  getSuggestedModernizationTargets: () =>
+    ipcRenderer.invoke('app:get-suggested-modernization-targets'),
+  analyzeModernizationImpact: (target) =>
+    ipcRenderer.invoke('app:analyze-modernization-impact', target)
 })
 
 // Enforce context isolation

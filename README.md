@@ -56,7 +56,7 @@ A local-first desktop application for software modernization and migration verif
 - **Evidence-Backed Findings:**
   - Every finding includes rule ID, title, severity (`error`, `warning`, `info`), confidence (`confirmed`, `potential`, `unverified`), affected file & line, observed evidence, suggested verification steps, and explicit limitations.
 
-### Milestone 3: Baseline Capture & Behavioral Verification (Current)
+### Milestone 3: Baseline Capture & Behavioral Verification
 
 - **Empirical Behavioral Verification Layer:**
   - Establishes a verification safety layer to verify whether modernized applications preserve observed behavioral correctness.
@@ -84,6 +84,37 @@ A local-first desktop application for software modernization and migration verif
 - **Important Behavioral Limitations:**
   - Passing a static typecheck or test suite is strong empirical evidence, but does **not** mathematically prove universal behavioral equivalence across untested code paths. This limitation is explicitly stated in both the UI and documentation.
 
+### Milestone 4: Modernization Impact Analysis & Migration Planning (Current)
+
+- **Answers the Core Question:**
+  - _"If I modernize this project, what parts of the codebase may be affected, why are they affected, and what should I verify?"_
+- **Explicit Modernization Targets:**
+  - **Dependency Upgrades:** Target specific package versions (e.g., `react` `18.x` → `19.x`, `typescript` `4.x` → `5.x`).
+  - **Runtime Upgrades:** Target major Node.js LTS versions (e.g., `Node 18` → `Node 22`, evaluating `package.json` `engines.node` constraints).
+  - **Package Replacements:** Target migration from legacy libraries to modern alternatives (e.g., `moment` → `date-fns`).
+  - **Preset Suggestions & Custom Targets:** Inspects declared dependencies to suggest context-aware presets while enabling users to specify custom targets without guessing.
+- **Local Evidence-Based Impact Analysis:**
+  - **Declaration Impact:** Flags manifest definitions in `dependencies`, `devDependencies`, or `engines.node`.
+  - **Direct Import Impact:** Identifies every local source file that directly imports the target package, with exact line numbers and code snippets.
+  - **Transitive Local Dependency Graph:** Computes the reverse dependency graph and performs BFS traversal (up to depth 3) to trace downstream local files affected indirectly (e.g., `react ➔ Button.tsx ➔ Header.tsx ➔ App.tsx`).
+  - **Peer Dependency & Ecosystem Risks:** Detects unverified or conflicting peer relationships in the project ecosystem.
+  - **Configuration Impact:** Identifies configuration files (`tsconfig.json`, `vite.config.*`, etc.) that may require updates.
+- **Deterministic 7-Step Migration Roadmap:**
+  - Ordered, reproducible migration plan explaining _why_ each step exists:
+    1. Compatibility findings review.
+    2. Configuration & runtime adjustments.
+    3. Direct source import reviews.
+    4. Transitive / downstream dependent verification.
+    5. Peer dependency alignment.
+    6. Baseline capture confirmation.
+    7. Candidate verification & behavioral comparison.
+- **Verification Linkage (`Change ➔ Impact ➔ Risk ➔ Verification`):**
+  - Associates every impact item and migration step directly with applicable verification checks (`typecheck`, `test`, `build`).
+  - Connects planning findings directly into the Milestone 3 Verification runner.
+- **Strict Read-Only Safety Guarantee:**
+  - The impact analyzer and migration planner operates **strictly read-only** in memory.
+  - Never edits code files, modifies `package.json`, installs/uninstalls dependencies, mutates lockfiles, executes migration scripts, or performs git operations.
+
 ## Project Structure
 
 ```
@@ -99,7 +130,8 @@ modernization-engine/
 ├── test/                      # Unit tests using Node.js built-in test runner
 │   ├── projectScanner.test.ts
 │   ├── compatibilityAnalysis.test.ts
-│   └── verificationEngine.test.ts
+│   ├── verificationEngine.test.ts
+│   └── migrationPlanner.test.ts
 └── src/
     ├── main/                  # Electron main process
     │   ├── index.ts           # App lifecycle, IPC validation, window management
@@ -110,14 +142,15 @@ modernization-engine/
     │       ├── verificationDetector.ts   # Safe verification check detector
     │       ├── verificationRunner.ts     # Safe, bounded child process execution runner
     │       ├── verificationComparator.ts # Deterministic baseline vs candidate comparison
-    │       └── verificationStorage.ts    # Project-isolated immutable verification storage
+    │       ├── verificationStorage.ts    # Project-isolated immutable verification storage
+    │       └── migrationPlanner.ts       # Impact analysis & deterministic migration planner
     ├── preload/               # Secure contextBridge preload script & types
-    │   ├── index.d.ts         # TypeScript contracts for window.api, Baselines, & Verifications
+    │   ├── index.d.ts         # TypeScript contracts for window.api, Targets, & Migration Plans
     │   └── index.ts           # Restricted, frozen contextBridge exposure
     └── renderer/              # React frontend application
         ├── index.html         # HTML entry point with CSP
         └── src/
-            ├── App.tsx        # Project workspace, findings, and verification pipeline UI
+            ├── App.tsx        # Project workspace, findings, verification, and migration planner UI
             ├── main.tsx       # React root mounting
             ├── env.d.ts
             └── assets/        # Visual styles, pipeline cards, and modal dialogs

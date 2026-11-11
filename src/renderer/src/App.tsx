@@ -10,7 +10,10 @@ import type {
   VerificationHistory,
   Baseline,
   CandidateRun,
-  VerificationRunResult
+  VerificationRunResult,
+  ModernizationTarget,
+  ModernizationTargetType,
+  ModernizationAnalysisResult
 } from '../../preload/index.d'
 
 const TARGET_NODE_OPTIONS = [
@@ -38,9 +41,9 @@ function App(): React.JSX.Element {
   // Milestone 2 Compatibility & Inventory State
   const [targetNodeVersion, setTargetNodeVersion] = useState<string>('20.0.0')
   const [isAnalyzingTarget, setIsAnalyzingTarget] = useState<boolean>(false)
-  const [activeTab, setActiveTab] = useState<'findings' | 'declared' | 'graph' | 'verification'>(
-    'findings'
-  )
+  const [activeTab, setActiveTab] = useState<
+    'findings' | 'declared' | 'graph' | 'verification' | 'planning'
+  >('findings')
   const [severityFilter, setSeverityFilter] = useState<'all' | FindingSeverity>('all')
 
   // Milestone 3 Verification State
@@ -55,6 +58,21 @@ function App(): React.JSX.Element {
     null
   )
   const [outputTab, setOutputTab] = useState<'stdout' | 'stderr'>('stdout')
+
+  // Milestone 4 Modernization Planning State
+  const [suggestedTargets, setSuggestedTargets] = useState<ModernizationTarget[]>([])
+  const [selectedTarget, setSelectedTarget] = useState<ModernizationTarget | null>(null)
+  const [customTargetPackage, setCustomTargetPackage] = useState<string>('')
+  const [customCurrentVersion, setCustomCurrentVersion] = useState<string>('')
+  const [customTargetVersion, setCustomTargetVersion] = useState<string>('')
+  const [customTargetType, setCustomTargetType] =
+    useState<ModernizationTargetType>('dependency_upgrade')
+  const [isAnalyzingImpact, setIsAnalyzingImpact] = useState<boolean>(false)
+  const [impactResult, setImpactResult] = useState<ModernizationAnalysisResult | null>(null)
+  const [impactFilter, setImpactFilter] = useState<
+    'all' | 'direct' | 'indirect' | 'manifest' | 'config'
+  >('all')
+  const [expandedImpactId, setExpandedImpactId] = useState<string | null>(null)
 
   useEffect(() => {
     let isMounted = true
@@ -95,6 +113,39 @@ function App(): React.JSX.Element {
       }
     } catch (err) {
       console.error('Failed to load verification info:', err)
+    }
+  }
+
+  const loadModernizationTargets = async (): Promise<void> => {
+    if (!window.api?.getSuggestedModernizationTargets) return
+    try {
+      const res = await window.api.getSuggestedModernizationTargets()
+      if (res.success && res.data) {
+        setSuggestedTargets(res.data)
+        if (res.data.length > 0 && !selectedTarget) {
+          setSelectedTarget(res.data[0])
+        }
+      }
+    } catch (err) {
+      console.error('Failed to load suggested modernization targets:', err)
+    }
+  }
+
+  const handleRunImpactAnalysis = async (targetToRun?: ModernizationTarget): Promise<void> => {
+    const target = targetToRun || selectedTarget
+    if (!target || !window.api?.analyzeModernizationImpact) return
+
+    setIsAnalyzingImpact(true)
+    try {
+      const res = await window.api.analyzeModernizationImpact(target)
+      if (res.success && res.data) {
+        setImpactResult(res.data)
+        setSelectedTarget(target)
+      }
+    } catch (err) {
+      console.error('Failed to analyze modernization impact:', err)
+    } finally {
+      setIsAnalyzingImpact(false)
     }
   }
 
@@ -157,6 +208,7 @@ function App(): React.JSX.Element {
           setProject(res.data.project)
           setWasCancelled(false)
           loadVerificationData()
+          loadModernizationTargets()
         }
       } else {
         setScanError(res.error || 'Failed to inspect project directory.')
@@ -183,6 +235,7 @@ function App(): React.JSX.Element {
       if (res.success && res.data && res.data.project) {
         setProject(res.data.project)
         loadVerificationData()
+        loadModernizationTargets()
       } else {
         setScanError(res.error || 'Failed to re-scan project directory.')
       }
@@ -256,9 +309,7 @@ function App(): React.JSX.Element {
       {/* Header */}
       <header className="app-header">
         <div className="header-meta">
-          <div className="header-badge">
-            Milestone 3 • Baseline Capture & Behavioral Verification
-          </div>
+          <div className="header-badge">Milestone 4 • Impact Analysis & Migration Planning</div>
           <button
             className="btn-text-toggle"
             onClick={() => setShowSecurityDetails(!showSecurityDetails)}
@@ -456,6 +507,13 @@ function App(): React.JSX.Element {
                     onClick={() => setActiveTab('verification')}
                   >
                     Behavioral Verification ({verificationHistory?.baselines.length || 0})
+                  </button>
+                  <button
+                    className={`tab-btn ${activeTab === 'planning' ? 'active' : ''}`}
+                    onClick={() => setActiveTab('planning')}
+                  >
+                    Modernization Plan (
+                    {suggestedTargets.length > 0 ? suggestedTargets.length : 'Plan'})
                   </button>
                 </div>
 
@@ -1172,6 +1230,447 @@ function App(): React.JSX.Element {
                         </div>
                       )}
                     </div>
+                  </div>
+                )}
+
+                {/* TAB 5: Modernization Impact Analysis & Migration Planning */}
+                {activeTab === 'planning' && (
+                  <div className="tab-pane planning-pane">
+                    {/* Header intro */}
+                    <div className="planning-intro-box">
+                      <div className="pintro-text">
+                        <h4 className="pintro-title">Modernization Impact & Migration Planning</h4>
+                        <p className="pintro-desc">
+                          Forecast the blast radius of proposed dependency, runtime, or package
+                          migrations across direct and downstream source files, configuration files,
+                          and verification surfaces before making changes.
+                        </p>
+                      </div>
+                      <div className="read-only-safety-pill">🛡️ Read-Only Analysis Layer</div>
+                    </div>
+
+                    {/* Section 1: Target Selector */}
+                    <div className="planning-section">
+                      <h5 className="sub-header-title">1. Select Modernization Target</h5>
+                      <div className="target-selection-card">
+                        <div className="preset-targets-label">Detected Modernization Targets:</div>
+                        <div className="target-chips-row">
+                          {suggestedTargets.map((tgt) => (
+                            <button
+                              key={tgt.id}
+                              className={`target-chip ${selectedTarget?.id === tgt.id ? 'active' : ''}`}
+                              onClick={() => {
+                                setSelectedTarget(tgt)
+                                handleRunImpactAnalysis(tgt)
+                              }}
+                            >
+                              <span className="tgt-chip-type">
+                                {tgt.type === 'runtime_upgrade'
+                                  ? '⚡ RUNTIME'
+                                  : tgt.type === 'package_replacement'
+                                    ? '🔄 REPLACE'
+                                    : '📦 UPGRADE'}
+                              </span>
+                              <span className="tgt-chip-title">{tgt.title}</span>
+                              <span className="tgt-chip-version font-mono">
+                                {tgt.currentVersion} ➔ {tgt.targetVersion}
+                              </span>
+                            </button>
+                          ))}
+                        </div>
+
+                        {/* Custom target toggle / form */}
+                        <div className="custom-target-box">
+                          <div className="custom-target-title">
+                            Or Configure Custom Modernization Target:
+                          </div>
+                          <div className="custom-target-grid">
+                            <div className="cform-field">
+                              <label className="cform-label">Migration Type</label>
+                              <select
+                                className="cform-select"
+                                value={customTargetType}
+                                onChange={(e) =>
+                                  setCustomTargetType(e.target.value as ModernizationTargetType)
+                                }
+                              >
+                                <option value="dependency_upgrade">Dependency Upgrade</option>
+                                <option value="runtime_upgrade">Node.js Runtime Upgrade</option>
+                                <option value="package_replacement">Package Replacement</option>
+                              </select>
+                            </div>
+
+                            <div className="cform-field">
+                              <label className="cform-label">
+                                {customTargetType === 'runtime_upgrade'
+                                  ? 'Runtime'
+                                  : 'Package Name'}
+                              </label>
+                              <input
+                                type="text"
+                                className="cform-input"
+                                placeholder={
+                                  customTargetType === 'runtime_upgrade' ? 'node' : 'e.g. react'
+                                }
+                                value={customTargetPackage}
+                                onChange={(e) => setCustomTargetPackage(e.target.value)}
+                              />
+                            </div>
+
+                            <div className="cform-field">
+                              <label className="cform-label">Current Version</label>
+                              <input
+                                type="text"
+                                className="cform-input"
+                                placeholder="e.g. ^18.2.0"
+                                value={customCurrentVersion}
+                                onChange={(e) => setCustomCurrentVersion(e.target.value)}
+                              />
+                            </div>
+
+                            <div className="cform-field">
+                              <label className="cform-label">Target Version</label>
+                              <input
+                                type="text"
+                                className="cform-input"
+                                placeholder="e.g. ^19.0.0"
+                                value={customTargetVersion}
+                                onChange={(e) => setCustomTargetVersion(e.target.value)}
+                              />
+                            </div>
+                          </div>
+
+                          <button
+                            className="btn-primary custom-analyze-btn"
+                            disabled={
+                              isAnalyzingImpact ||
+                              !customTargetVersion.trim() ||
+                              (!customTargetPackage.trim() &&
+                                customTargetType !== 'runtime_upgrade')
+                            }
+                            onClick={() => {
+                              const customTarget: ModernizationTarget = {
+                                id: `custom_${Date.now()}`,
+                                type: customTargetType,
+                                title: `${customTargetType === 'runtime_upgrade' ? 'Node.js' : customTargetPackage} Upgrade to ${customTargetVersion}`,
+                                description: 'Custom user-specified modernization target',
+                                packageName: customTargetPackage.trim() || undefined,
+                                currentVersion: customCurrentVersion.trim() || 'unknown',
+                                targetVersion: customTargetVersion.trim()
+                              }
+                              setSelectedTarget(customTarget)
+                              handleRunImpactAnalysis(customTarget)
+                            }}
+                          >
+                            {isAnalyzingImpact ? 'Analyzing Impact...' : 'Analyze Custom Target'}
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Section 2: Impact Analysis & Overview */}
+                    {impactResult && (
+                      <>
+                        <div className="planning-section">
+                          <div className="section-title-row">
+                            <h5 className="sub-header-title">
+                              2. Modernization Impact Forecast: {impactResult.impact.target.title}
+                            </h5>
+                            <span className="impact-version-pill font-mono">
+                              {impactResult.impact.target.currentVersion} ➔{' '}
+                              {impactResult.impact.target.targetVersion}
+                            </span>
+                          </div>
+
+                          {/* Coverage Scope & Boundary Notice */}
+                          <div className="coverage-boundary-banner">
+                            <div className="cbb-header">
+                              <span className="cbb-pill">
+                                Bounded Local Scope (Max Depth:{' '}
+                                {impactResult.impact.coverageScope?.maxDepth ?? 3})
+                              </span>
+                              {impactResult.impact.coverageScope?.hasDeeperNodesOmitted && (
+                                <span className="cbb-warning-pill">
+                                  ⚠️ Deeper downstream dependents beyond depth 3 omitted
+                                </span>
+                              )}
+                            </div>
+                            <p className="cbb-desc">
+                              {impactResult.impact.coverageScope?.disclaimer ||
+                                'Local module graph traversal is strictly bounded to 3 hops from direct call-sites. External package internals, dynamic imports, and dependencies beyond depth 3 are not scanned. This analysis does not claim complete or exhaustive impact coverage.'}
+                            </p>
+                          </div>
+
+                          {/* Impact Metrics Cards */}
+                          <div className="impact-metrics-grid">
+                            <div className="impact-metric-card">
+                              <div className="im-value">
+                                {impactResult.impact.totalAffectedFiles}
+                              </div>
+                              <div className="im-label">Identified Affected Files (Depth ≤ 3)</div>
+                              <div className="im-sub">
+                                Bounded local scan (does not imply complete coverage)
+                              </div>
+                            </div>
+                            <div className="impact-metric-card border-high">
+                              <div className="im-value text-error">
+                                {impactResult.impact.severityBreakdown.high}
+                              </div>
+                              <div className="im-label">High Severity Risks</div>
+                              <div className="im-sub">Breaking changes & active deprecations</div>
+                            </div>
+                            <div className="impact-metric-card border-medium">
+                              <div className="im-value text-warning">
+                                {impactResult.impact.severityBreakdown.medium}
+                              </div>
+                              <div className="im-label">Medium Risks</div>
+                              <div className="im-sub">Potential API contract & config shifts</div>
+                            </div>
+                            <div className="impact-metric-card border-low">
+                              <div className="im-value text-accent">
+                                {impactResult.impact.severityBreakdown.low}
+                              </div>
+                              <div className="im-label">Low / Backwards Compatible</div>
+                              <div className="im-sub">Minor updates & downstream consumers</div>
+                            </div>
+                            <div className="impact-metric-card border-unverified">
+                              <div className="im-value text-purple">
+                                {impactResult.impact.severityBreakdown.unverified}
+                              </div>
+                              <div className="im-label">Unverified Invariants</div>
+                              <div className="im-sub">Undeclared packages & missing evidence</div>
+                            </div>
+                          </div>
+
+                          {/* Filter Bar */}
+                          <div className="impact-filter-bar">
+                            <span className="filter-label">Filter Impact Points:</span>
+                            <button
+                              className={`filter-chip ${impactFilter === 'all' ? 'active' : ''}`}
+                              onClick={() => setImpactFilter('all')}
+                            >
+                              All Points ({impactResult.impact.items.length})
+                            </button>
+                            <button
+                              className={`filter-chip ${impactFilter === 'direct' ? 'active' : ''}`}
+                              onClick={() => setImpactFilter('direct')}
+                            >
+                              Direct Imports ({impactResult.impact.directImportCount})
+                            </button>
+                            <button
+                              className={`filter-chip ${impactFilter === 'indirect' ? 'active' : ''}`}
+                              onClick={() => setImpactFilter('indirect')}
+                            >
+                              Downstream Dependents ({impactResult.impact.indirectDependentCount})
+                            </button>
+                            <button
+                              className={`filter-chip ${impactFilter === 'manifest' ? 'active' : ''}`}
+                              onClick={() => setImpactFilter('manifest')}
+                            >
+                              Manifest & Peers (
+                              {
+                                impactResult.impact.items.filter(
+                                  (i) =>
+                                    i.category === 'manifest_declaration' ||
+                                    i.category === 'peer_dependency'
+                                ).length
+                              }
+                              )
+                            </button>
+                          </div>
+
+                          {/* Impact Items List */}
+                          <div className="impact-items-list">
+                            {impactResult.impact.items
+                              .filter((item) => {
+                                if (impactFilter === 'all') return true
+                                if (impactFilter === 'direct')
+                                  return item.category === 'direct_import'
+                                if (impactFilter === 'indirect')
+                                  return item.category === 'indirect_dependent'
+                                if (impactFilter === 'manifest')
+                                  return (
+                                    item.category === 'manifest_declaration' ||
+                                    item.category === 'peer_dependency'
+                                  )
+                                return true
+                              })
+                              .map((item) => {
+                                const isExpanded = expandedImpactId === item.id
+                                return (
+                                  <div
+                                    key={item.id}
+                                    className={`impact-card severity-${item.severity}`}
+                                    onClick={() => setExpandedImpactId(isExpanded ? null : item.id)}
+                                  >
+                                    <div className="icard-header">
+                                      <div className="icard-target-group">
+                                        <span className={`cat-pill cat-${item.category}`}>
+                                          {item.category.replace('_', ' ').toUpperCase()}
+                                        </span>
+                                        <span className="icard-target font-mono">
+                                          {item.target}
+                                        </span>
+                                        {item.line && (
+                                          <span className="icard-line">:{item.line}</span>
+                                        )}
+                                        {item.depth > 0 && (
+                                          <span className="depth-badge">Depth {item.depth}</span>
+                                        )}
+                                      </div>
+                                      <div className="icard-badges">
+                                        <span className={`badge-severity badge-${item.severity}`}>
+                                          {item.severity.toUpperCase()}
+                                        </span>
+                                        <span
+                                          className={`badge-confidence badge-conf-${item.confidence}`}
+                                        >
+                                          {item.confidence.toUpperCase()}
+                                        </span>
+                                      </div>
+                                    </div>
+
+                                    <div className="icard-desc">{item.explanation}</div>
+
+                                    {item.dependencyChain && item.dependencyChain.length > 1 && (
+                                      <div className="icard-chain-row">
+                                        <span className="chain-label">Dependency Path:</span>
+                                        <span className="chain-path font-mono">
+                                          {item.dependencyChain.join(' ➔ ')}
+                                        </span>
+                                      </div>
+                                    )}
+
+                                    {isExpanded && (
+                                      <div className="icard-details">
+                                        <div className="idetail-row">
+                                          <span className="idetail-label">Observed Evidence:</span>
+                                          <code className="idetail-code">{item.evidence}</code>
+                                        </div>
+                                        <div className="idetail-row">
+                                          <span className="idetail-label">Impact Reason:</span>
+                                          <span className="idetail-val">{item.reason}</span>
+                                        </div>
+                                        <div className="idetail-row">
+                                          <span className="idetail-label">
+                                            Recommended Verification Checks:
+                                          </span>
+                                          <div className="rec-checks-row">
+                                            {item.recommendedChecks.length > 0 ? (
+                                              item.recommendedChecks.map((chk) => (
+                                                <span key={chk} className="rec-check-tag">
+                                                  ✓ {chk.replace('check:', '').toUpperCase()}
+                                                </span>
+                                              ))
+                                            ) : (
+                                              <span className="text-dim">Standard review</span>
+                                            )}
+                                          </div>
+                                        </div>
+                                      </div>
+                                    )}
+                                  </div>
+                                )
+                              })}
+                          </div>
+                        </div>
+
+                        {/* Section 3: Deterministic Step-by-Step Migration Plan */}
+                        <div className="planning-section">
+                          <div className="section-title-row">
+                            <h5 className="sub-header-title">
+                              3. Recommended Migration Roadmap Framework
+                            </h5>
+                            <span
+                              className={`plan-risk-badge badge-${impactResult.plan.riskAssessment.overallRisk}`}
+                            >
+                              Overall Risk:{' '}
+                              {impactResult.plan.riskAssessment.overallRisk.toUpperCase()}
+                            </span>
+                          </div>
+
+                          {/* Completeness Disclaimer Banner */}
+                          <div className="framework-notice-banner">
+                            <span className="fnb-icon">📋</span>
+                            <div className="fnb-text">
+                              <strong>Roadmap Framework Notice:</strong>{' '}
+                              {impactResult.plan.completenessNotice ||
+                                'This roadmap provides a generalized, verification-first framework. It does not claim project-specific completeness. Custom deployment steps, environment variables, database migrations, CI/CD pipeline triggers, and undocumented runtime behaviors must be evaluated independently.'}
+                            </div>
+                          </div>
+
+                          <div className="plan-summary-banner">
+                            <div className="plan-summary-text">{impactResult.plan.summary}</div>
+                            <div className="plan-rationale-text font-italic text-muted">
+                              {impactResult.plan.riskAssessment.rationale}
+                            </div>
+                          </div>
+
+                          <div className="migration-steps-flow">
+                            {impactResult.plan.steps.map((step) => (
+                              <div
+                                key={step.stepNumber}
+                                className={`mstep-card ${step.isApplicable === false ? 'not-applicable' : ''}`}
+                              >
+                                <div className="mstep-left">
+                                  <div className="mstep-number">{step.stepNumber}</div>
+                                  <div className="mstep-connector" />
+                                </div>
+                                <div className="mstep-content">
+                                  <div className="mstep-top">
+                                    <h6 className="mstep-title">{step.title}</h6>
+                                    <div className="mstep-badges-row">
+                                      <span className="mstep-category-pill">
+                                        {step.category.replace('_', ' ').toUpperCase()}
+                                      </span>
+                                      {step.isApplicable === false && (
+                                        <span className="mstep-na-pill">NOT APPLICABLE</span>
+                                      )}
+                                    </div>
+                                  </div>
+
+                                  <p className="mstep-desc">{step.description}</p>
+
+                                  <div className="mstep-rationale-box">
+                                    <strong>Why this step exists:</strong> {step.rationale}
+                                  </div>
+
+                                  <div className="mstep-guidance-box">
+                                    <strong>Action Guidance:</strong> {step.guidance}
+                                  </div>
+
+                                  <div className="mstep-footer">
+                                    <div className="mstep-checks-row">
+                                      <span className="mstep-checks-label">
+                                        Required Verification:
+                                      </span>
+                                      {step.requiredChecks.length > 0 ? (
+                                        step.requiredChecks.map((chk) => (
+                                          <span key={chk} className="mstep-check-badge">
+                                            🛡️ {chk.replace('check:', '').toUpperCase()}
+                                          </span>
+                                        ))
+                                      ) : (
+                                        <span className="text-dim text-small">Manual Review</span>
+                                      )}
+                                    </div>
+
+                                    {step.category === 'verification_baseline' && (
+                                      <button
+                                        className="btn-primary btn-small"
+                                        onClick={() => setActiveTab('verification')}
+                                      >
+                                        Go to Verification Tab ➔
+                                      </button>
+                                    )}
+                                  </div>
+                                </div>
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      </>
+                    )}
                   </div>
                 )}
               </div>

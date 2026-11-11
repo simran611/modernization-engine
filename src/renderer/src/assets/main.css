@@ -2193,3 +2193,667 @@ body {
   font-family: ui-monospace, Menlo, Monaco, Consolas, monospace;
   color: var(--text-muted);
 }
+
+/* ==========================================================================
+   Milestone 4: Modernization Impact Analysis & Migration Planning Styles
+   ========================================================================== */
+
+.planning-pane {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+}
+
+.planning-intro-box {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  background-color: var(--bg-card);
+  border: 1px solid var(--border-color);
+  border-radius: 8px;
+  padding: 16px 20px;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
+.pintro-title {
+  margin: 0 0 6px 0;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--text-main);
+}
+
+.pintro-desc {
+  margin: 0;
+  font-size: 13px;
+  color: var(--text-muted);
+  line-height: 1.5;
+  max-width: 760px;
+}
+
+.read-only-safety-pill {
+  background-color: rgba(16, 185, 129, 0.1);
+  color: var(--success-color);
+  border: 1px solid rgba(16, 185, 129, 0.3);
+  padding: 6px 12px;
+  border-radius: 6px;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.planning-section {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+/* Target Selection Card */
+.target-selection-card {
+  background-color: var(--bg-card);
+  border: 1px solid var(--border-color);
+  border-radius: 8px;
+  padding: 18px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.preset-targets-label {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-main);
+}
+
+.target-chips-row {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 12px;
+}
+
+.target-chip {
+  background-color: var(--bg-secondary);
+  border: 1px solid var(--border-sub);
+  border-radius: 8px;
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  text-align: left;
+  cursor: pointer;
+  transition: all 0.15s ease-in-out;
+}
+
+.target-chip:hover {
+  border-color: var(--accent-color);
+  transform: translateY(-1px);
+}
+
+.target-chip.active {
+  border-color: var(--accent-color);
+  background-color: rgba(59, 130, 246, 0.08);
+  box-shadow: 0 0 0 1px var(--accent-color);
+}
+
+.tgt-chip-type {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.5px;
+  color: var(--accent-color);
+}
+
+.tgt-chip-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-main);
+}
+
+.tgt-chip-version {
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+/* Custom Target Form */
+.custom-target-box {
+  border-top: 1px solid var(--border-color);
+  padding-top: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.custom-target-title {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-dim);
+  text-transform: uppercase;
+}
+
+.custom-target-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 12px;
+}
+
+.cform-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.cform-label {
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--text-muted);
+}
+
+.cform-select,
+.cform-input {
+  background-color: var(--bg-secondary);
+  border: 1px solid var(--border-sub);
+  color: var(--text-main);
+  padding: 8px 12px;
+  border-radius: 6px;
+  font-size: 12px;
+  outline: none;
+}
+
+.cform-select:focus,
+.cform-input:focus {
+  border-color: var(--accent-color);
+}
+
+.custom-analyze-btn {
+  align-self: flex-start;
+  padding: 8px 16px;
+  font-size: 12px;
+}
+
+/* Impact Overview & Metrics */
+.impact-version-pill {
+  font-size: 12px;
+  color: var(--accent-color);
+  background-color: rgba(59, 130, 246, 0.1);
+  padding: 4px 10px;
+  border-radius: 4px;
+}
+
+.impact-metrics-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: 12px;
+}
+
+.impact-metric-card {
+  background-color: var(--bg-card);
+  border: 1px solid var(--border-color);
+  border-radius: 8px;
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.border-high {
+  border-left: 3px solid var(--error-color);
+}
+
+.border-medium {
+  border-left: 3px solid var(--warning-color);
+}
+
+.border-low {
+  border-left: 3px solid var(--accent-color);
+}
+
+.border-unverified {
+  border-left: 3px solid #a855f7;
+}
+
+.im-value {
+  font-size: 24px;
+  font-weight: 700;
+  font-family: ui-monospace, Menlo, Monaco, Consolas, monospace;
+  color: var(--text-main);
+}
+
+.im-label {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-main);
+}
+
+.im-sub {
+  font-size: 11px;
+  color: var(--text-dim);
+}
+
+.text-error {
+  color: var(--error-color);
+}
+
+.text-warning {
+  color: var(--warning-color);
+}
+
+.text-accent {
+  color: var(--accent-color);
+}
+
+.text-purple {
+  color: #c084fc;
+}
+
+/* Impact Filter Bar */
+.impact-filter-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 6px 0;
+}
+
+/* Impact Items List */
+.impact-items-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.impact-card {
+  background-color: var(--bg-card);
+  border: 1px solid var(--border-color);
+  border-radius: 8px;
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  cursor: pointer;
+  transition: all 0.15s ease-in-out;
+}
+
+.impact-card:hover {
+  border-color: var(--accent-color);
+}
+
+.impact-card.severity-high {
+  border-left: 3px solid var(--error-color);
+}
+
+.impact-card.severity-medium {
+  border-left: 3px solid var(--warning-color);
+}
+
+.impact-card.severity-low {
+  border-left: 3px solid var(--accent-color);
+}
+
+.impact-card.severity-unverified {
+  border-left: 3px solid #a855f7;
+}
+
+.icard-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.icard-target-group {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.icard-target {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-main);
+}
+
+.icard-line {
+  color: var(--accent-color);
+  font-size: 12px;
+  font-family: ui-monospace, Menlo, Monaco, Consolas, monospace;
+}
+
+.depth-badge {
+  font-size: 10px;
+  background-color: var(--bg-secondary);
+  border: 1px solid var(--border-sub);
+  color: var(--text-dim);
+  padding: 2px 6px;
+  border-radius: 4px;
+}
+
+.icard-badges {
+  display: flex;
+  gap: 6px;
+}
+
+.icard-desc {
+  font-size: 13px;
+  color: var(--text-muted);
+  line-height: 1.4;
+}
+
+.icard-chain-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 11px;
+}
+
+.chain-label {
+  color: var(--text-dim);
+  font-weight: 500;
+}
+
+.chain-path {
+  color: var(--accent-color);
+  background-color: rgba(59, 130, 246, 0.08);
+  padding: 2px 6px;
+  border-radius: 4px;
+}
+
+.icard-details {
+  border-top: 1px solid var(--border-color);
+  margin-top: 6px;
+  padding-top: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  font-size: 12px;
+}
+
+.idetail-row {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.idetail-label {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-dim);
+  text-transform: uppercase;
+}
+
+.idetail-code {
+  font-family: ui-monospace, Menlo, Monaco, Consolas, monospace;
+  font-size: 11px;
+  color: var(--text-main);
+  background-color: var(--bg-secondary);
+  padding: 6px 10px;
+  border-radius: 4px;
+  border: 1px solid var(--border-sub);
+  word-break: break-all;
+}
+
+.idetail-val {
+  color: var(--text-main);
+}
+
+.rec-checks-row {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.rec-check-tag {
+  background-color: var(--success-bg);
+  color: var(--success-color);
+  border: 1px solid rgba(16, 185, 129, 0.3);
+  padding: 2px 8px;
+  border-radius: 4px;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+/* Migration Plan Flow */
+.plan-risk-badge {
+  font-size: 11px;
+  font-weight: 700;
+  padding: 3px 8px;
+  border-radius: 4px;
+  letter-spacing: 0.5px;
+}
+
+.plan-summary-banner {
+  background-color: var(--bg-card);
+  border: 1px solid var(--border-color);
+  border-radius: 8px;
+  padding: 14px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.plan-summary-text {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-main);
+}
+
+.plan-rationale-text {
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.migration-steps-flow {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.mstep-card {
+  background-color: var(--bg-card);
+  border: 1px solid var(--border-color);
+  border-radius: 8px;
+  padding: 16px;
+  display: flex;
+  gap: 16px;
+  align-items: stretch;
+}
+
+.mstep-left {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: 32px;
+  flex-shrink: 0;
+}
+
+.mstep-number {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background-color: var(--accent-color);
+  color: #ffffff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 700;
+  font-size: 13px;
+}
+
+.mstep-connector {
+  width: 2px;
+  flex-grow: 1;
+  background-color: var(--border-color);
+  margin-top: 8px;
+}
+
+.mstep-content {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  flex-grow: 1;
+}
+
+.mstep-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.mstep-badges-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.mstep-title {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text-main);
+}
+
+.mstep-category-pill {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.5px;
+  background-color: var(--bg-secondary);
+  border: 1px solid var(--border-sub);
+  color: var(--text-muted);
+  padding: 2px 6px;
+  border-radius: 4px;
+}
+
+.mstep-desc {
+  margin: 0;
+  font-size: 13px;
+  color: var(--text-muted);
+  line-height: 1.4;
+}
+
+.mstep-rationale-box,
+.mstep-guidance-box {
+  background-color: var(--bg-secondary);
+  border: 1px solid var(--border-sub);
+  border-radius: 6px;
+  padding: 8px 12px;
+  font-size: 12px;
+  color: var(--text-main);
+  line-height: 1.4;
+}
+
+.mstep-footer {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding-top: 6px;
+}
+
+.mstep-checks-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.mstep-checks-label {
+  font-size: 11px;
+  color: var(--text-dim);
+  font-weight: 500;
+}
+
+.mstep-check-badge {
+  background-color: rgba(59, 130, 246, 0.1);
+  color: var(--accent-color);
+  border: 1px solid rgba(59, 130, 246, 0.3);
+  padding: 2px 6px;
+  border-radius: 4px;
+  font-size: 10px;
+  font-weight: 600;
+}
+
+/* Coverage Scope & Boundary Notice */
+.coverage-boundary-banner {
+  background-color: rgba(30, 41, 59, 0.6);
+  border: 1px solid rgba(148, 163, 184, 0.2);
+  border-left: 3px solid var(--accent-color);
+  border-radius: 8px;
+  padding: 12px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.cbb-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.cbb-pill {
+  font-size: 11px;
+  font-weight: 600;
+  background-color: rgba(59, 130, 246, 0.15);
+  color: var(--accent-color);
+  border: 1px solid rgba(59, 130, 246, 0.3);
+  padding: 2px 8px;
+  border-radius: 4px;
+}
+
+.cbb-warning-pill {
+  font-size: 11px;
+  font-weight: 600;
+  background-color: rgba(245, 158, 11, 0.15);
+  color: var(--warning-color);
+  border: 1px solid rgba(245, 158, 11, 0.3);
+  padding: 2px 8px;
+  border-radius: 4px;
+}
+
+.cbb-desc {
+  margin: 0;
+  font-size: 12px;
+  color: var(--text-muted);
+  line-height: 1.45;
+}
+
+/* Roadmap Framework Notice */
+.framework-notice-banner {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  background-color: var(--bg-card);
+  border: 1px dashed rgba(148, 163, 184, 0.3);
+  border-radius: 8px;
+  padding: 12px 16px;
+}
+
+.fnb-icon {
+  font-size: 16px;
+  flex-shrink: 0;
+  margin-top: 1px;
+}
+
+.fnb-text {
+  font-size: 12px;
+  color: var(--text-muted);
+  line-height: 1.5;
+}
+
+.mstep-card.not-applicable {
+  opacity: 0.65;
+  border-style: dashed;
+}
+
+.mstep-na-pill {
+  font-size: 10px;
+  font-weight: 600;
+  background-color: var(--bg-secondary);
+  color: var(--text-dim);
+  border: 1px solid var(--border-sub);
+  padding: 2px 6px;
+  border-radius: 4px;
+}

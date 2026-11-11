@@ -7,7 +7,16 @@ import { detectVerificationChecks } from './services/verificationDetector'
 import { executeVerificationCheck } from './services/verificationRunner'
 import { compareBaselineAndCandidate } from './services/verificationComparator'
 import { loadHistory, saveBaseline, saveCandidateRun } from './services/verificationStorage'
-import type { Baseline, CandidateRun, VerificationRunRequest } from '../preload/index.d'
+import {
+  getSuggestedModernizationTargets,
+  analyzeModernizationImpact
+} from './services/migrationPlanner'
+import type {
+  Baseline,
+  CandidateRun,
+  VerificationRunRequest,
+  ModernizationTarget
+} from '../preload/index.d'
 
 // Explicitly allowed external destinations (HTTPS only)
 const ALLOWED_EXTERNAL_HOSTNAMES = new Set([
@@ -510,6 +519,121 @@ function registerIpcHandlers(): void {
       }
     } catch (err) {
       console.error('Run verification error:', err)
+      return {
+        success: false,
+        error: err instanceof Error ? err.message : String(err),
+        timestamp: Date.now()
+      }
+    }
+  })
+
+  // Get suggested modernization targets for current project
+  ipcMain.handle('app:get-suggested-modernization-targets', async (event) => {
+    validateIpcSender(event)
+    if (!currentSelectedProjectRoot) {
+      return {
+        success: false,
+        error: 'No project is currently selected',
+        timestamp: Date.now()
+      }
+    }
+
+    try {
+      const summary = await inspectProject(currentSelectedProjectRoot)
+      if (!summary.compatibilityReport) {
+        return {
+          success: false,
+          error: 'Dependency inventory unavailable for active project',
+          timestamp: Date.now()
+        }
+      }
+
+      const targets = getSuggestedModernizationTargets(
+        summary,
+        summary.compatibilityReport.inventory
+      )
+      return {
+        success: true,
+        data: targets,
+        timestamp: Date.now()
+      }
+    } catch (err) {
+      console.error('Get suggested targets error:', err)
+      return {
+        success: false,
+        error: err instanceof Error ? err.message : String(err),
+        timestamp: Date.now()
+      }
+    }
+  })
+
+  // Analyze modernization impact and generate deterministic migration plan
+  ipcMain.handle('app:analyze-modernization-impact', async (event, target?: unknown) => {
+    validateIpcSender(event)
+    if (!currentSelectedProjectRoot) {
+      return {
+        success: false,
+        error: 'No project is currently selected',
+        timestamp: Date.now()
+      }
+    }
+
+    if (!target || typeof target !== 'object') {
+      return {
+        success: false,
+        error: 'Invalid modernization target payload.',
+        timestamp: Date.now()
+      }
+    }
+
+    const modTarget = target as Partial<ModernizationTarget>
+    if (!modTarget.id || !modTarget.type || !modTarget.targetVersion) {
+      return {
+        success: false,
+        error: 'Malformed target: id, type, and targetVersion are required.',
+        timestamp: Date.now()
+      }
+    }
+
+    // Sanitize string inputs
+    const sanitizedTarget: ModernizationTarget = {
+      id: String(modTarget.id).trim(),
+      type: modTarget.type,
+      title: String(modTarget.title || modTarget.id).trim(),
+      description: String(modTarget.description || '').trim(),
+      packageName: modTarget.packageName ? String(modTarget.packageName).trim() : undefined,
+      currentVersion: String(modTarget.currentVersion || 'latest').trim(),
+      targetVersion: String(modTarget.targetVersion).trim(),
+      replacementPackage: modTarget.replacementPackage
+        ? String(modTarget.replacementPackage).trim()
+        : undefined
+    }
+
+    try {
+      const summary = await inspectProject(currentSelectedProjectRoot)
+      if (!summary.compatibilityReport) {
+        return {
+          success: false,
+          error: 'Failed to build dependency inventory for active project.',
+          timestamp: Date.now()
+        }
+      }
+
+      const checks = await detectVerificationChecks(currentSelectedProjectRoot)
+      const result = analyzeModernizationImpact(
+        summary.compatibilityReport.inventory,
+        summary,
+        sanitizedTarget,
+        checks
+      )
+
+      return {
+        success: true,
+        data: result,
+        timestamp: Date.now()
+      }
+    } catch (err) {
+      console.error('Modernization impact analysis error:', err)
       return {
         success: false,
         error: err instanceof Error ? err.message : String(err),

@@ -174,6 +174,123 @@ export interface VerificationRunResult {
   comparison?: ComparisonResult
 }
 
+// --- Milestone 4: Modernization Impact & Migration Planning Contracts ---
+
+export type ModernizationTargetType =
+  'dependency_upgrade' | 'runtime_upgrade' | 'package_replacement'
+
+export interface ModernizationTarget {
+  id: string
+  type: ModernizationTargetType
+  title: string
+  description: string
+  packageName?: string
+  currentVersion: string
+  targetVersion: string
+  replacementPackage?: string
+}
+
+export type ImpactSeverity = 'high' | 'medium' | 'low' | 'unverified'
+export type ImpactConfidence = 'confirmed' | 'potential' | 'unverified'
+
+export type ImpactCategory =
+  | 'direct_import'
+  | 'indirect_dependent'
+  | 'manifest_declaration'
+  | 'peer_dependency'
+  | 'configuration'
+  | 'engine_requirement'
+  | 'verification_surface'
+
+export interface ImpactItem {
+  id: string
+  target: string
+  category: ImpactCategory
+  severity: ImpactSeverity
+  confidence: ImpactConfidence
+  explanation: string
+  evidence: string
+  reason: string
+  depth: number
+  dependencyChain: string[]
+  recommendedChecks: string[]
+  line?: number
+}
+
+export interface ImpactCoverageScope {
+  maxDepth: number
+  traversalBounded: boolean
+  hasDeeperNodesOmitted: boolean
+  unresolvedImportsCount: number
+  disclaimer: string
+}
+
+export interface ImpactAnalysisSummary {
+  target: ModernizationTarget
+  totalAffectedFiles: number
+  directImportCount: number
+  indirectDependentCount: number
+  coverageScope: ImpactCoverageScope
+  severityBreakdown: {
+    high: number
+    medium: number
+    low: number
+    unverified: number
+  }
+  confidenceBreakdown: {
+    confirmed: number
+    potential: number
+    unverified: number
+  }
+  items: ImpactItem[]
+}
+
+export type MigrationStepCategory =
+  | 'pre_migration'
+  | 'assessment'
+  | 'verification_baseline'
+  | 'external_execution'
+  | 'candidate_verification'
+  | 'review'
+
+export interface MigrationStep {
+  stepNumber: number
+  title: string
+  category: MigrationStepCategory
+  description: string
+  rationale: string
+  affectedItems: string[]
+  requiredChecks: string[]
+  isAutomated: boolean
+  guidance: string
+  isApplicable?: boolean
+}
+
+export interface MigrationPlan {
+  id: string
+  target: ModernizationTarget
+  createdAt: number
+  frameworkType: 'general_roadmap_framework'
+  completenessNotice: string
+  summary: string
+  riskAssessment: {
+    overallRisk: 'high' | 'medium' | 'low' | 'unverified'
+    primaryRisks: string[]
+    rationale: string
+  }
+  steps: MigrationStep[]
+  verificationLinkage: {
+    baselineChecksToRun: string[]
+    candidateChecksToRun: string[]
+    verificationRationale: string
+  }
+}
+
+export interface ModernizationAnalysisResult {
+  impact: ImpactAnalysisSummary
+  plan: MigrationPlan
+}
+
 export interface CompatibilityFinding {
   id: string
   ruleId: string
@@ -215,6 +332,7 @@ export interface DependencyInventory {
   unresolvedImports: Array<{ file: string; line: number; specifier: string }>
   cyclicImports: string[][]
   importedBuiltins: Array<{ name: string; count: number; files: string[] }>
+  localGraph?: Record<string, string[]>
   stats: {
     totalFilesParsed: number
     totalImportStatements: number
@@ -266,6 +384,10 @@ export interface ModernizationEngineAPI {
   getVerificationChecks: () => Promise<IPCResponse<VerificationCheck[]>>
   getVerificationHistory: () => Promise<IPCResponse<VerificationHistory>>
   runVerification: (request: VerificationRunRequest) => Promise<IPCResponse<VerificationRunResult>>
+  getSuggestedModernizationTargets: () => Promise<IPCResponse<ModernizationTarget[]>>
+  analyzeModernizationImpact: (
+    target: ModernizationTarget
+  ) => Promise<IPCResponse<ModernizationAnalysisResult>>
 }
 
 declare global {
