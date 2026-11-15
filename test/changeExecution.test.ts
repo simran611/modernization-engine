@@ -15,7 +15,6 @@ import {
   storeChangeSet,
   clearActiveChangeSets,
   setCustomRecoveryDirectory,
-  saveRecoveryRecord,
   loadRecoveryRecord
 } from '../src/main/services/changeExecutor.ts'
 import type { ProjectSummary, VerificationCheck, ModernizationTarget } from '../src/preload/index.d'
