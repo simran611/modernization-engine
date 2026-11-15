@@ -39,7 +39,9 @@ test('extractImportsFromSource: correctly parses various import styles and ignor
       helperB
     } from './utils/helpers';
     import type { SomeType } from './types';
+    import * as namespacePkg from 'namespace-pkg';
     const path = require('node:path');
+    const dynamicModule = import('dynamic-pkg');
     export { Component } from './components/Button';
   `
 
@@ -49,7 +51,9 @@ test('extractImportsFromSource: correctly parses various import styles and ignor
   assert.ok(specifiers.includes('react'))
   assert.ok(specifiers.includes('./utils/helpers'))
   assert.ok(specifiers.includes('./types'))
+  assert.ok(specifiers.includes('namespace-pkg'))
   assert.ok(specifiers.includes('node:path'))
+  assert.ok(specifiers.includes('dynamic-pkg'))
   assert.ok(specifiers.includes('./components/Button'))
   assert.ok(!specifiers.includes('commented-line'))
   assert.ok(!specifiers.includes('block-commented'))

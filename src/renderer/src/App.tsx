@@ -194,7 +194,7 @@ function App(): React.JSX.Element {
     setIsApplyingChanges(true)
     setProposalError(null)
     try {
-      const res = await window.api.applyChangeSet(changeSet.id)
+      const res = await window.api.applyChangeSet(changeSet.id, true)
       if (res.success && res.data) {
         setApplyResult(res.data)
         setChangeSet((prev) => (prev ? { ...prev, status: 'applied' } : null))
@@ -299,6 +299,12 @@ function App(): React.JSX.Element {
         } else if (res.data.project) {
           setProject(res.data.project)
           setWasCancelled(false)
+          setImpactResult(null)
+          setSelectedTarget(null)
+          setChangeSet(null)
+          setApplyResult(null)
+          setRollbackResult(null)
+          setProposalError(null)
           loadVerificationData()
           loadModernizationTargets()
         }

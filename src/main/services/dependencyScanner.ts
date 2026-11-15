@@ -84,6 +84,7 @@ export function extractImportsFromSource(source: string): RawImport[] {
   const importExportRegex =
     /(?:^|[\r\n;\s])(?:import|export)(?:[\s]+(?:type\s+)?(?:[\s\S]*?from\s+)?|[\s]+)['"]([^'"\r\n]+)['"]/g
   const requireRegex = /\brequire\s*\(\s*['"]([^'"\r\n]+)['"]\s*\)/g
+  const dynamicImportRegex = /\bimport\s*\(\s*['"]([^'"\r\n]+)['"]\s*\)/g
 
   let match: RegExpExecArray | null
 
@@ -94,6 +95,12 @@ export function extractImportsFromSource(source: string): RawImport[] {
   }
 
   while ((match = requireRegex.exec(cleaned)) !== null) {
+    const charIndex = match.index
+    const lineNumber = cleaned.slice(0, charIndex).split('\n').length
+    results.push({ specifier: match[1], lineNumber })
+  }
+
+  while ((match = dynamicImportRegex.exec(cleaned)) !== null) {
     const charIndex = match.index
     const lineNumber = cleaned.slice(0, charIndex).split('\n').length
     results.push({ specifier: match[1], lineNumber })

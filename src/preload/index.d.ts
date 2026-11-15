@@ -487,7 +487,10 @@ export interface ModernizationEngineAPI {
     target: ModernizationTarget
   ) => Promise<IPCResponse<ModernizationAnalysisResult>>
   generateChangeProposal: (target: ModernizationTarget) => Promise<IPCResponse<ChangeSet>>
-  applyChangeSet: (changeSetId: string) => Promise<IPCResponse<ChangeExecutionResult>>
+  applyChangeSet: (
+    changeSetId: string,
+    userApproved?: boolean
+  ) => Promise<IPCResponse<ChangeExecutionResult>>
   rollbackChangeSet: (changeSetId: string) => Promise<IPCResponse<RollbackResult>>
   getActiveChangeSet: () => Promise<IPCResponse<ChangeSet | null>>
 }

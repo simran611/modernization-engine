@@ -16,6 +16,7 @@ import {
   applyChangeSet,
   rollbackChangeSet,
   storeChangeSet,
+  clearActiveChangeSets,
   getLatestActiveChangeSet
 } from './services/changeExecutor'
 import type {
@@ -229,6 +230,7 @@ function registerIpcHandlers(): void {
 
       const selectedPath = result.filePaths[0]
       currentSelectedProjectRoot = selectedPath
+      clearActiveChangeSets()
 
       const projectSummary = await inspectProject(selectedPath)
       return {
@@ -718,41 +720,65 @@ function registerIpcHandlers(): void {
   })
 
   // Milestone 5: Apply approved ChangeSet with stale-file checks & recovery records
-  ipcMain.handle('app:apply-changeset', async (event, changeSetId?: unknown) => {
-    validateIpcSender(event)
-    if (!currentSelectedProjectRoot) {
-      return {
-        success: false,
-        error: 'No project is currently selected',
-        timestamp: Date.now()
+  ipcMain.handle(
+    'app:apply-changeset',
+    async (event, changeSetIdOrPayload?: unknown, maybeApproved?: unknown) => {
+      validateIpcSender(event)
+      if (!currentSelectedProjectRoot) {
+        return {
+          success: false,
+          error: 'No project is currently selected',
+          timestamp: Date.now()
+        }
       }
-    }
 
-    if (!changeSetId || typeof changeSetId !== 'string') {
-      return {
-        success: false,
-        error: 'Invalid changeSetId provided',
-        timestamp: Date.now()
-      }
-    }
+      let changeSetId: string = ''
+      let userApproved: boolean = false
 
-    try {
-      const result = await applyChangeSet(currentSelectedProjectRoot, changeSetId.trim(), true)
-      return {
-        success: result.success,
-        data: result,
-        error: result.error,
-        timestamp: Date.now()
+      if (typeof changeSetIdOrPayload === 'object' && changeSetIdOrPayload !== null) {
+        const payload = changeSetIdOrPayload as { changeSetId?: unknown; userApproved?: unknown }
+        changeSetId = typeof payload.changeSetId === 'string' ? payload.changeSetId.trim() : ''
+        userApproved = payload.userApproved === true
+      } else if (typeof changeSetIdOrPayload === 'string') {
+        changeSetId = changeSetIdOrPayload.trim()
+        userApproved = maybeApproved === true
       }
-    } catch (err) {
-      console.error('Apply changeset error:', err)
-      return {
-        success: false,
-        error: err instanceof Error ? err.message : String(err),
-        timestamp: Date.now()
+
+      if (!changeSetId) {
+        return {
+          success: false,
+          error: 'Invalid changeSetId provided',
+          timestamp: Date.now()
+        }
+      }
+
+      if (userApproved !== true) {
+        return {
+          success: false,
+          error:
+            'Execution rejected: explicit user approval is strictly required before applying changes.',
+          timestamp: Date.now()
+        }
+      }
+
+      try {
+        const result = await applyChangeSet(currentSelectedProjectRoot, changeSetId, userApproved)
+        return {
+          success: result.success,
+          data: result,
+          error: result.error,
+          timestamp: Date.now()
+        }
+      } catch (err) {
+        console.error('Apply changeset error:', err)
+        return {
+          success: false,
+          error: err instanceof Error ? err.message : String(err),
+          timestamp: Date.now()
+        }
       }
     }
-  })
+  )
 
   // Milestone 5: Rollback applied ChangeSet using recovery records
   ipcMain.handle('app:rollback-changeset', async (event, changeSetId?: unknown) => {

@@ -17,7 +17,22 @@ import {
   setCustomRecoveryDirectory,
   loadRecoveryRecord
 } from '../src/main/services/changeExecutor.ts'
-import type { ProjectSummary, VerificationCheck, ModernizationTarget } from '../src/preload/index.d'
+import { inspectProject } from '../src/main/services/projectScanner.ts'
+import { detectVerificationChecks } from '../src/main/services/verificationDetector.ts'
+import { analyzeModernizationImpact } from '../src/main/services/migrationPlanner.ts'
+import { compareBaselineAndCandidate } from '../src/main/services/verificationComparator.ts'
+import {
+  saveBaseline,
+  loadHistory,
+  setCustomStorageDirectory
+} from '../src/main/services/verificationStorage.ts'
+import type {
+  ProjectSummary,
+  VerificationCheck,
+  ModernizationTarget,
+  Baseline,
+  CandidateRun
+} from '../src/preload/index.d'
 
 describe('Milestone 5: Controlled Modernization & Change Execution', () => {
   let tempProjectDir: string
@@ -531,6 +546,289 @@ describe('Milestone 5: Controlled Modernization & Change Execution', () => {
       // Verify external changes were NOT overwritten
       const onDisk = JSON.parse(fs.readFileSync(path.join(tempProjectDir, 'package.json'), 'utf8'))
       assert.ok(onDisk.scripts && onDisk.scripts.build === 'tsc')
+    })
+
+    test('project isolation: changeset for Project A cannot be applied to Project B', async () => {
+      const otherProjectDir = fs.mkdtempSync(path.join(os.tmpdir(), 'other-project-'))
+      try {
+        fs.writeFileSync(
+          path.join(otherProjectDir, 'package.json'),
+          JSON.stringify({ name: 'other', version: '1.0.0' }, null, 2),
+          'utf8'
+        )
+
+        const initialPkg = {
+          name: 'sample-project',
+          version: '1.0.0',
+          dependencies: { lodash: '^4.17.20' }
+        }
+        fs.writeFileSync(
+          path.join(tempProjectDir, 'package.json'),
+          JSON.stringify(initialPkg, null, 2) + '\n',
+          'utf8'
+        )
+
+        const target: ModernizationTarget = {
+          id: 'target:lodash',
+          type: 'dependency_upgrade',
+          title: 'Upgrade lodash',
+          description: 'Upgrade lodash',
+          packageName: 'lodash',
+          currentVersion: '^4.17.20',
+          targetVersion: '^4.17.21'
+        }
+
+        const changeSet = await generateChangeSet(tempProjectDir, mockProject, target, mockChecks)
+        storeChangeSet(changeSet)
+
+        // Attempt to apply changeSet to other project
+        const result = await applyChangeSet(otherProjectDir, changeSet.id, true)
+        assert.strictEqual(result.success, false)
+        assert.ok(result.error?.includes('Project identity mismatch'))
+      } finally {
+        fs.rmSync(otherProjectDir, { recursive: true, force: true })
+      }
+    })
+  })
+
+  describe('Cross-Milestone Integration: Full E2E Pipeline (Milestones 1 to 5)', () => {
+    let e2eProjectDir: string
+    let e2eStorageDir: string
+    let e2eRecoveryDir: string
+
+    beforeEach(() => {
+      e2eProjectDir = fs.mkdtempSync(path.join(os.tmpdir(), 'e2e-project-'))
+      e2eStorageDir = fs.mkdtempSync(path.join(os.tmpdir(), 'e2e-storage-'))
+      e2eRecoveryDir = fs.mkdtempSync(path.join(os.tmpdir(), 'e2e-recovery-'))
+      setCustomStorageDirectory(e2eStorageDir)
+      setCustomRecoveryDirectory(e2eRecoveryDir)
+      clearActiveChangeSets()
+
+      // Create a realistic project structure:
+      // package.json (React 18), tsconfig.json, src/App.tsx, src/components/Header.tsx, src/main.tsx
+      fs.mkdirSync(path.join(e2eProjectDir, 'src', 'components'), { recursive: true })
+
+      fs.writeFileSync(
+        path.join(e2eProjectDir, 'package.json'),
+        JSON.stringify(
+          {
+            name: 'e2e-modernization-app',
+            version: '1.0.0',
+            scripts: {
+              test: 'node --test',
+              build: 'tsc'
+            },
+            engines: {
+              node: '>=18.0.0'
+            },
+            dependencies: {
+              react: '^18.2.0',
+              'react-dom': '^18.2.0'
+            },
+            devDependencies: {
+              '@types/react': '^18.2.0',
+              typescript: '^5.0.0'
+            }
+          },
+          null,
+          2
+        ) + '\n',
+        'utf8'
+      )
+
+      fs.writeFileSync(
+        path.join(e2eProjectDir, 'tsconfig.json'),
+        JSON.stringify({ compilerOptions: { target: 'ES2022' } }, null, 2),
+        'utf8'
+      )
+
+      fs.writeFileSync(
+        path.join(e2eProjectDir, 'src', 'components', 'Header.tsx'),
+        'export function Header() { return "<h1>Header</h1>"; }\n',
+        'utf8'
+      )
+
+      fs.writeFileSync(
+        path.join(e2eProjectDir, 'src', 'App.tsx'),
+        'import React from "react";\nimport { Header } from "./components/Header";\nexport function App() { return <div><Header /></div>; }\n',
+        'utf8'
+      )
+
+      fs.writeFileSync(
+        path.join(e2eProjectDir, 'src', 'main.tsx'),
+        'import { App } from "./App";\nconsole.log(App);\n',
+        'utf8'
+      )
+    })
+
+    afterEach(() => {
+      setCustomStorageDirectory(null)
+      setCustomRecoveryDirectory(null)
+      try {
+        fs.rmSync(e2eProjectDir, { recursive: true, force: true })
+        fs.rmSync(e2eStorageDir, { recursive: true, force: true })
+        fs.rmSync(e2eRecoveryDir, { recursive: true, force: true })
+      } catch {
+        // cleanup ignore
+      }
+    })
+
+    test('executes complete 15-stage workflow from discovery through verification and rollback', async () => {
+      // 1. Stage 1: Project Discovery (Milestone 1)
+      const projectSummary = await inspectProject(e2eProjectDir)
+      assert.strictEqual(projectSummary.name, 'e2e-modernization-app')
+      assert.strictEqual(projectSummary.projectType, 'Node.js (TypeScript)')
+      assert.strictEqual(projectSummary.framework, 'React')
+      assert.strictEqual(projectSummary.hasTests, true)
+      assert.strictEqual(projectSummary.testDetails.hasTestScript, true)
+
+      // 2. Stage 2: Dependency Inventory & Compatibility Analysis (Milestone 2)
+      assert.ok(projectSummary.compatibilityReport)
+      const inventory = projectSummary.compatibilityReport.inventory
+      const deps = inventory.declaredDependencies.filter((d) => d.category === 'dependency')
+      const devDeps = inventory.declaredDependencies.filter((d) => d.category === 'devDependency')
+      assert.strictEqual(deps.length, 2)
+      assert.strictEqual(devDeps.length, 2)
+      const reactImport = inventory.externalImports.find((i) => i.packageName === 'react')
+      assert.ok(reactImport)
+      assert.strictEqual(reactImport.isDeclared, true)
+
+      // 3. Stage 3: Verification Check Discovery (Milestone 3)
+      const checks = await detectVerificationChecks(e2eProjectDir)
+      const typecheck = checks.find((c) => c.id === 'check:typecheck')
+      const testCheck = checks.find((c) => c.id === 'check:test')
+      assert.ok(typecheck && typecheck.isAvailable)
+      assert.ok(testCheck && testCheck.isAvailable)
+
+      // 4. Stage 4: Baseline Capture & Immutability (Milestone 3)
+      const baselineId = `baseline_${Date.now()}`
+      const baseline: Baseline = {
+        id: baselineId,
+        checkId: 'check:test',
+        checkName: 'Project Test Suite',
+        checkType: 'test',
+        commandDisplay: 'npm test',
+        projectId: projectSummary.name,
+        projectName: projectSummary.name,
+        projectPath: e2eProjectDir,
+        timestamp: Date.now(),
+        exitCode: 0,
+        status: 'pass',
+        durationMs: 120,
+        stdout: 'Tests: 1 passed, 1 total\nTime: 120ms',
+        stderr: '',
+        outputHash: computeSha256('Tests: 1 passed'),
+        environment: {
+          nodeVersion: '20.0.0',
+          platform: 'win32',
+          arch: 'x64',
+          osRelease: '10.0.0'
+        },
+        isImmutable: true
+      }
+      await saveBaseline(e2eProjectDir, baseline)
+      const historyAfterBaseline = await loadHistory(e2eProjectDir)
+      assert.strictEqual(historyAfterBaseline.baselines.length, 1)
+      assert.strictEqual(historyAfterBaseline.baselines[0].id, baselineId)
+
+      // Baseline immutability: saving duplicate baseline ID fails
+      await assert.rejects(async () => {
+        await saveBaseline(e2eProjectDir, baseline)
+      }, /already exists/)
+
+      // 5. Stage 5: Modernization Target Selection & Impact Analysis (Milestone 4)
+      const target: ModernizationTarget = {
+        id: 'target:react-19',
+        type: 'dependency_upgrade',
+        title: 'Upgrade React to v19',
+        description: 'Upgrade React to React 19',
+        packageName: 'react',
+        currentVersion: '^18.2.0',
+        targetVersion: '^19.0.0'
+      }
+
+      const impactAnalysis = analyzeModernizationImpact(inventory, projectSummary, target, checks)
+      assert.strictEqual(impactAnalysis.impact.target.packageName, 'react')
+      // Direct imports include App.tsx
+      assert.ok(impactAnalysis.impact.items.some((i) => i.target === 'src/App.tsx'))
+      // Downstream dependents include main.tsx (via reverse graph: React -> App.tsx -> main.tsx)
+      assert.ok(impactAnalysis.impact.items.some((i) => i.target === 'src/main.tsx'))
+      // 7-step roadmap generated
+      assert.strictEqual(impactAnalysis.plan.steps.length, 7)
+
+      // 6. Stage 6: Deterministic ChangeSet Proposal Generation (Milestone 5)
+      const changeSet = await generateChangeSet(e2eProjectDir, projectSummary, target, checks)
+      storeChangeSet(changeSet)
+      assert.strictEqual(changeSet.status, 'review_required')
+      assert.strictEqual(changeSet.supportStatus, 'supported')
+      assert.strictEqual(changeSet.changes.length, 1)
+      const pkgChange = changeSet.changes[0]
+      assert.strictEqual(pkgChange.filePath, 'package.json')
+      assert.ok(pkgChange.diff?.includes('"react": "^19.0.0"'))
+      assert.ok(pkgChange.diff?.includes('"react-dom": "^19.0.0"'))
+      assert.ok(pkgChange.diff?.includes('"@types/react": "^19.0.0"'))
+      assert.ok(changeSet.lockfileNotice?.includes('Lockfile'))
+
+      // 7. Stage 7: Approval Enforcement (Milestone 5)
+      // Attempting to apply without approval MUST fail and NOT modify files
+      const unapprovedResult = await applyChangeSet(e2eProjectDir, changeSet.id, false)
+      assert.strictEqual(unapprovedResult.success, false)
+      assert.strictEqual(unapprovedResult.status, 'review_required')
+      assert.ok(unapprovedResult.error?.includes('explicit user approval is required'))
+      const unapprovedPkg = JSON.parse(
+        fs.readFileSync(path.join(e2eProjectDir, 'package.json'), 'utf8')
+      )
+      assert.strictEqual(unapprovedPkg.dependencies.react, '^18.2.0')
+
+      // 8. Stage 8: Controlled Approved Application (Milestone 5)
+      const approvedResult = await applyChangeSet(e2eProjectDir, changeSet.id, true)
+      assert.strictEqual(approvedResult.success, true)
+      assert.strictEqual(approvedResult.candidateStatus, 'READY_FOR_VERIFICATION')
+      assert.ok(approvedResult.recoveryRecordId)
+
+      // File modified on disk
+      const updatedPkg = JSON.parse(
+        fs.readFileSync(path.join(e2eProjectDir, 'package.json'), 'utf8')
+      )
+      assert.strictEqual(updatedPkg.dependencies.react, '^19.0.0')
+      assert.strictEqual(updatedPkg.dependencies['react-dom'], '^19.0.0')
+      assert.strictEqual(updatedPkg.devDependencies['@types/react'], '^19.0.0')
+
+      // 9. Stage 9: Candidate Verification & Baseline Comparison (Milestones 3 & 5)
+      const candidateRun: CandidateRun = {
+        id: `candidate_${Date.now()}`,
+        baselineId: baseline.id,
+        projectId: projectSummary.name,
+        projectName: projectSummary.name,
+        projectPath: e2eProjectDir,
+        timestamp: Date.now(),
+        checkId: 'check:test',
+        checkName: 'Project Test Suite',
+        checkType: 'test',
+        commandDisplay: 'npm test',
+        exitCode: 0,
+        status: 'pass',
+        durationMs: 125,
+        stdout: 'Tests: 1 passed, 1 total\nTime: 125ms',
+        stderr: '',
+        outputHash: computeSha256('Tests: 1 passed'),
+        environment: baseline.environment
+      }
+      const comparison = compareBaselineAndCandidate(baseline, candidateRun)
+      assert.strictEqual(comparison.status, 'preserved')
+
+      // 10. Stage 10: Safe Rollback (Milestone 5)
+      const rollbackResult = await rollbackChangeSet(e2eProjectDir, changeSet.id)
+      assert.strictEqual(rollbackResult.success, true)
+      assert.deepStrictEqual(rollbackResult.restoredFiles, ['package.json'])
+
+      // Verify package.json is faithfully restored to React 18
+      const restoredPkg = JSON.parse(
+        fs.readFileSync(path.join(e2eProjectDir, 'package.json'), 'utf8')
+      )
+      assert.strictEqual(restoredPkg.dependencies.react, '^18.2.0')
+      assert.strictEqual(restoredPkg.dependencies['react-dom'], '^18.2.0')
+      assert.strictEqual(restoredPkg.devDependencies['@types/react'], '^18.2.0')
     })
   })
 })

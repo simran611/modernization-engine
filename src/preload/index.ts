@@ -18,7 +18,8 @@ const api: ModernizationEngineAPI = Object.freeze({
   analyzeModernizationImpact: (target) =>
     ipcRenderer.invoke('app:analyze-modernization-impact', target),
   generateChangeProposal: (target) => ipcRenderer.invoke('app:generate-change-proposal', target),
-  applyChangeSet: (changeSetId) => ipcRenderer.invoke('app:apply-changeset', changeSetId),
+  applyChangeSet: (changeSetId, userApproved = true) =>
+    ipcRenderer.invoke('app:apply-changeset', changeSetId, userApproved),
   rollbackChangeSet: (changeSetId) => ipcRenderer.invoke('app:rollback-changeset', changeSetId),
   getActiveChangeSet: () => ipcRenderer.invoke('app:get-active-changeset')
 })
