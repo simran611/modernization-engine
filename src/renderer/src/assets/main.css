@@ -2857,3 +2857,389 @@ body {
   padding: 2px 6px;
   border-radius: 4px;
 }
+
+/* ==========================================================================
+   Milestone 5: Controlled Modernization Pipeline Styles
+   ========================================================================== */
+
+.changeset-container {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.changeset-header-card {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  background-color: var(--bg-card);
+  border: 1px solid var(--border-color);
+  border-radius: 8px;
+  padding: 14px 18px;
+}
+
+.cs-header-left {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.cs-status-badge {
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  padding: 4px 10px;
+  border-radius: 4px;
+}
+
+.status-review_required {
+  background-color: rgba(245, 158, 11, 0.15);
+  color: var(--warning-color);
+  border: 1px solid rgba(245, 158, 11, 0.4);
+}
+
+.status-applied {
+  background-color: rgba(16, 185, 129, 0.15);
+  color: var(--success-color);
+  border: 1px solid rgba(16, 185, 129, 0.4);
+}
+
+.status-rejected {
+  background-color: rgba(100, 116, 139, 0.15);
+  color: var(--text-dim);
+  border: 1px solid rgba(100, 116, 139, 0.4);
+}
+
+.status-rolled_back {
+  background-color: rgba(59, 130, 246, 0.15);
+  color: #60a5fa;
+  border: 1px solid rgba(59, 130, 246, 0.4);
+}
+
+.status-failed {
+  background-color: rgba(239, 68, 68, 0.15);
+  color: var(--error-color);
+  border: 1px solid rgba(239, 68, 68, 0.4);
+}
+
+.cs-target-label {
+  font-size: 14px;
+  color: var(--text-main);
+}
+
+.cs-meta-info {
+  font-size: 12px;
+}
+
+/* Lockfile Notice */
+.lockfile-notice-card {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  background-color: rgba(245, 158, 11, 0.08);
+  border: 1px solid rgba(245, 158, 11, 0.25);
+  border-radius: 8px;
+  padding: 12px 16px;
+  color: var(--text-main);
+}
+
+.lfn-icon {
+  font-size: 18px;
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+
+.lfn-body {
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.lfn-sub {
+  margin-top: 4px;
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+/* Proposed Changes List */
+.proposed-changes-section {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.changes-section-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.changes-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.change-operation-card {
+  background-color: var(--bg-card);
+  border: 1px solid var(--border-color);
+  border-radius: 8px;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+.change-op-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 12px 16px;
+  background-color: var(--bg-card-sub);
+  border-bottom: 1px solid var(--border-sub);
+  cursor: pointer;
+}
+
+.change-op-header:hover {
+  background-color: var(--bg-hover);
+}
+
+.change-op-title-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.change-op-type-tag {
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  background-color: rgba(59, 130, 246, 0.15);
+  color: #60a5fa;
+  border: 1px solid rgba(59, 130, 246, 0.3);
+  padding: 2px 8px;
+  border-radius: 4px;
+}
+
+.change-op-file {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-main);
+}
+
+.change-op-toggle {
+  font-size: 12px;
+  color: var(--text-dim);
+}
+
+.change-op-desc {
+  padding: 10px 16px 6px;
+  font-size: 13px;
+  color: var(--text-main);
+}
+
+.change-hash-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 16px 12px;
+  color: var(--text-dim);
+  font-size: 11px;
+}
+
+.hash-label {
+  color: var(--text-dim);
+}
+
+.hash-val {
+  color: var(--text-muted);
+}
+
+.hash-arrow {
+  color: var(--text-dim);
+}
+
+/* Diff Viewer */
+.diff-container {
+  border-top: 1px solid var(--border-color);
+  background-color: #0b0f16;
+}
+
+.diff-header {
+  display: flex;
+  justify-content: space-between;
+  padding: 6px 16px;
+  background-color: #121822;
+  border-bottom: 1px solid var(--border-sub);
+  font-size: 11px;
+  color: var(--text-dim);
+}
+
+.diff-pre {
+  margin: 0;
+  padding: 10px 16px;
+  font-size: 12px;
+  line-height: 1.6;
+  white-space: pre-wrap;
+  word-break: break-all;
+  overflow-x: auto;
+}
+
+.diff-line {
+  color: var(--text-muted);
+}
+
+.diff-line-add {
+  color: #4ade80;
+  background-color: rgba(34, 197, 94, 0.12);
+}
+
+.diff-line-del {
+  color: #f87171;
+  background-color: rgba(239, 68, 68, 0.12);
+}
+
+.diff-line-hunk {
+  color: #60a5fa;
+  background-color: rgba(59, 130, 246, 0.08);
+}
+
+/* Human Approval Card */
+.human-approval-card {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  background-color: rgba(245, 158, 11, 0.08);
+  border: 1px solid rgba(245, 158, 11, 0.35);
+  border-radius: 8px;
+  padding: 16px 20px;
+  gap: 16px;
+}
+
+.approval-warning-text {
+  font-size: 13px;
+  color: var(--text-main);
+  line-height: 1.45;
+}
+
+.approval-actions-row {
+  display: flex;
+  gap: 12px;
+  flex-shrink: 0;
+}
+
+.btn-success {
+  background-color: #059669;
+  color: #ffffff;
+  border: none;
+  font-size: 13px;
+  font-weight: 600;
+  padding: 8px 16px;
+  border-radius: 6px;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  transition: background-color 0.15s;
+}
+
+.btn-success:hover:not(:disabled) {
+  background-color: #10b981;
+}
+
+.btn-success:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.btn-danger-outline {
+  background: transparent;
+  color: var(--error-color);
+  border: 1px solid rgba(239, 68, 68, 0.4);
+  font-size: 13px;
+  font-weight: 600;
+  padding: 8px 16px;
+  border-radius: 6px;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  transition: all 0.15s;
+}
+
+.btn-danger-outline:hover:not(:disabled) {
+  background-color: rgba(239, 68, 68, 0.12);
+  border-color: var(--error-color);
+}
+
+/* Applied Success Card */
+.apply-success-card {
+  background-color: rgba(16, 185, 129, 0.08);
+  border: 1px solid rgba(16, 185, 129, 0.3);
+  border-radius: 8px;
+  padding: 16px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.asc-header {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.asc-icon {
+  font-size: 24px;
+}
+
+.asc-title {
+  margin: 0 0 2px 0;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--text-main);
+}
+
+.asc-sub {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.asc-details {
+  background-color: rgba(0, 0, 0, 0.2);
+  border: 1px solid var(--border-sub);
+  border-radius: 6px;
+  padding: 10px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  color: var(--text-muted);
+}
+
+.asc-guidance-box {
+  font-size: 12px;
+  color: var(--text-main);
+  background-color: var(--bg-card);
+  padding: 8px 12px;
+  border-radius: 6px;
+  border-left: 3px solid var(--success-color);
+}
+
+.asc-actions-row {
+  display: flex;
+  gap: 12px;
+  margin-top: 4px;
+}
+
+.conflict-desc {
+  margin: 6px 0;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.conflict-list {
+  margin: 4px 0 8px 18px;
+  padding: 0;
+  color: var(--error-color);
+}

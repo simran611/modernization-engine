@@ -291,6 +291,104 @@ export interface ModernizationAnalysisResult {
   plan: MigrationPlan
 }
 
+// --- Milestone 5: Controlled Modernization Contracts ---
+
+export type ChangeOperationType =
+  | 'dependency_version_update'
+  | 'manifest_dependency_add'
+  | 'manifest_dependency_remove'
+  | 'text_replacement'
+
+export type ChangeSetStatus =
+  'draft' | 'review_required' | 'approved' | 'applied' | 'rejected' | 'failed' | 'rolled_back'
+
+export interface ProposedChange {
+  id: string
+  operation: ChangeOperationType
+  filePath: string
+  description: string
+  reason: string
+  originalContentHash: string
+  resultingContentHash: string
+  oldText?: string
+  newText?: string
+  diff?: string
+  evidence: string[]
+  risk: 'LOW' | 'MEDIUM' | 'HIGH' | 'UNVERIFIED'
+  recommendedChecks: string[]
+  requiresApproval: true
+}
+
+export interface ChangeSet {
+  id: string
+  projectId: string
+  projectName: string
+  projectPath: string
+  target: ModernizationTarget
+  createdAt: number
+  status: ChangeSetStatus
+  supportStatus: 'supported' | 'unsupported' | 'partially_supported'
+  unsupportedReason?: string
+  changes: ProposedChange[]
+  lockfileNotice?: string
+  summary: {
+    totalFiles: number
+    totalOperations: number
+    riskBreakdown: {
+      high: number
+      medium: number
+      low: number
+      unverified: number
+    }
+  }
+}
+
+export interface FileChangeRecord {
+  filePath: string
+  originalHash: string
+  resultingHash: string
+  originalContent: string
+}
+
+export interface RecoveryRecord {
+  changeSetId: string
+  projectId: string
+  projectPath: string
+  target: ModernizationTarget
+  timestamp: number
+  files: FileChangeRecord[]
+}
+
+export interface ChangeExecutionResult {
+  success: boolean
+  changeSetId: string
+  status: ChangeSetStatus
+  appliedAt?: number
+  modifiedFiles: string[]
+  error?: string
+  staleConflicts?: Array<{
+    filePath: string
+    expectedHash: string
+    currentHash: string
+  }>
+  restorationPerformed?: boolean
+  recoveryRecordId?: string
+  candidateStatus: 'READY_FOR_VERIFICATION' | 'MODIFICATION_FAILED' | 'ROLLED_BACK'
+  guidance: string
+}
+
+export interface RollbackResult {
+  success: boolean
+  changeSetId: string
+  restoredFiles: string[]
+  error?: string
+  conflictDetails?: {
+    filePath: string
+    expectedHash: string
+    currentHash: string
+  }
+}
+
 export interface CompatibilityFinding {
   id: string
   ruleId: string
@@ -388,6 +486,10 @@ export interface ModernizationEngineAPI {
   analyzeModernizationImpact: (
     target: ModernizationTarget
   ) => Promise<IPCResponse<ModernizationAnalysisResult>>
+  generateChangeProposal: (target: ModernizationTarget) => Promise<IPCResponse<ChangeSet>>
+  applyChangeSet: (changeSetId: string) => Promise<IPCResponse<ChangeExecutionResult>>
+  rollbackChangeSet: (changeSetId: string) => Promise<IPCResponse<RollbackResult>>
+  getActiveChangeSet: () => Promise<IPCResponse<ChangeSet | null>>
 }
 
 declare global {

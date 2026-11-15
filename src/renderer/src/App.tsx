@@ -13,7 +13,10 @@ import type {
   VerificationRunResult,
   ModernizationTarget,
   ModernizationTargetType,
-  ModernizationAnalysisResult
+  ModernizationAnalysisResult,
+  ChangeSet,
+  ChangeExecutionResult,
+  RollbackResult
 } from '../../preload/index.d'
 
 const TARGET_NODE_OPTIONS = [
@@ -73,6 +76,16 @@ function App(): React.JSX.Element {
     'all' | 'direct' | 'indirect' | 'manifest' | 'config'
   >('all')
   const [expandedImpactId, setExpandedImpactId] = useState<string | null>(null)
+
+  // Milestone 5 Controlled Modernization State
+  const [changeSet, setChangeSet] = useState<ChangeSet | null>(null)
+  const [isGeneratingProposal, setIsGeneratingProposal] = useState<boolean>(false)
+  const [proposalError, setProposalError] = useState<string | null>(null)
+  const [isApplyingChanges, setIsApplyingChanges] = useState<boolean>(false)
+  const [applyResult, setApplyResult] = useState<ChangeExecutionResult | null>(null)
+  const [isRollingBack, setIsRollingBack] = useState<boolean>(false)
+  const [rollbackResult, setRollbackResult] = useState<RollbackResult | null>(null)
+  const [expandedDiffId, setExpandedDiffId] = useState<string | null>(null)
 
   useEffect(() => {
     let isMounted = true
@@ -146,6 +159,85 @@ function App(): React.JSX.Element {
       console.error('Failed to analyze modernization impact:', err)
     } finally {
       setIsAnalyzingImpact(false)
+    }
+  }
+
+  const handleGenerateChangeProposal = async (targetToRun?: ModernizationTarget): Promise<void> => {
+    const target = targetToRun || selectedTarget
+    if (!target || !window.api?.generateChangeProposal) return
+
+    setIsGeneratingProposal(true)
+    setProposalError(null)
+    setApplyResult(null)
+    setRollbackResult(null)
+    try {
+      const res = await window.api.generateChangeProposal(target)
+      if (res.success && res.data) {
+        setChangeSet(res.data)
+        if (res.data.changes.length > 0) {
+          setExpandedDiffId(res.data.changes[0].id)
+        }
+      } else {
+        setProposalError(res.error || 'Failed to generate change proposal')
+      }
+    } catch (err) {
+      console.error('Failed to generate change proposal:', err)
+      setProposalError(err instanceof Error ? err.message : String(err))
+    } finally {
+      setIsGeneratingProposal(false)
+    }
+  }
+
+  const handleApplyChangeSet = async (): Promise<void> => {
+    if (!changeSet || !window.api?.applyChangeSet) return
+
+    setIsApplyingChanges(true)
+    setProposalError(null)
+    try {
+      const res = await window.api.applyChangeSet(changeSet.id)
+      if (res.success && res.data) {
+        setApplyResult(res.data)
+        setChangeSet((prev) => (prev ? { ...prev, status: 'applied' } : null))
+        await loadVerificationData()
+      } else {
+        setProposalError(res.error || 'Failed to apply change set')
+        if (res.data?.staleConflicts && res.data.staleConflicts.length > 0) {
+          setApplyResult(res.data)
+        }
+      }
+    } catch (err) {
+      console.error('Failed to apply change set:', err)
+      setProposalError(err instanceof Error ? err.message : String(err))
+    } finally {
+      setIsApplyingChanges(false)
+    }
+  }
+
+  const handleRollbackChangeSet = async (): Promise<void> => {
+    if (!changeSet || !window.api?.rollbackChangeSet) return
+
+    setIsRollingBack(true)
+    setProposalError(null)
+    try {
+      const res = await window.api.rollbackChangeSet(changeSet.id)
+      if (res.success && res.data) {
+        setRollbackResult(res.data)
+        setChangeSet((prev) => (prev ? { ...prev, status: 'rolled_back' } : null))
+        await loadVerificationData()
+      } else {
+        setProposalError(res.error || 'Failed to rollback change set')
+      }
+    } catch (err) {
+      console.error('Failed to rollback change set:', err)
+      setProposalError(err instanceof Error ? err.message : String(err))
+    } finally {
+      setIsRollingBack(false)
+    }
+  }
+
+  const handleRejectProposal = (): void => {
+    if (changeSet) {
+      setChangeSet({ ...changeSet, status: 'rejected' })
     }
   }
 
@@ -1668,6 +1760,342 @@ function App(): React.JSX.Element {
                               </div>
                             ))}
                           </div>
+                        </div>
+
+                        {/* Section 4: Controlled Modernization Change Pipeline (Milestone 5) */}
+                        <div className="planning-section">
+                          <div className="section-title-row">
+                            <h5 className="sub-header-title">
+                              4. Controlled Modernization Execution Pipeline
+                            </h5>
+                            <button
+                              className="btn-primary"
+                              disabled={isGeneratingProposal || isApplyingChanges || isRollingBack}
+                              onClick={() => handleGenerateChangeProposal()}
+                            >
+                              {isGeneratingProposal ? (
+                                <>
+                                  <span className="btn-spinner" /> Generating Proposal...
+                                </>
+                              ) : (
+                                '⚡ Generate Change Proposal'
+                              )}
+                            </button>
+                          </div>
+
+                          {proposalError && (
+                            <div className="alert-box alert-error">
+                              <span className="alert-icon">⚠️</span>
+                              <div className="alert-body">
+                                <strong>Change Execution Notice:</strong> {proposalError}
+                              </div>
+                            </div>
+                          )}
+
+                          {!changeSet && !proposalError && (
+                            <div className="empty-sub-card">
+                              <p className="empty-text">
+                                Review the impact analysis above, then click{' '}
+                                <strong>Generate Change Proposal</strong> to compute an exact,
+                                deterministic changeset for{' '}
+                                <code>{selectedTarget?.title || 'the selected target'}</code>.
+                              </p>
+                              <p className="empty-sub-note text-dim">
+                                Strict Security: No files are modified without explicit user
+                                approval. All changes require human review of exact diffs.
+                              </p>
+                            </div>
+                          )}
+
+                          {changeSet && (
+                            <div className="changeset-container">
+                              {/* Target & Status Header */}
+                              <div className="changeset-header-card">
+                                <div className="cs-header-left">
+                                  <span className={`cs-status-badge status-${changeSet.status}`}>
+                                    {changeSet.status.replace('_', ' ').toUpperCase()}
+                                  </span>
+                                  <span className="cs-target-label">
+                                    Target: <strong>{changeSet.target.title}</strong> (
+                                    {changeSet.target.currentVersion} ➔{' '}
+                                    {changeSet.target.targetVersion})
+                                  </span>
+                                </div>
+                                <div className="cs-meta-info font-mono text-dim">
+                                  ID: {changeSet.id.slice(0, 16)}... |{' '}
+                                  {new Date(changeSet.createdAt).toLocaleTimeString()}
+                                </div>
+                              </div>
+
+                              {/* Unsupported Notice */}
+                              {changeSet.supportStatus === 'unsupported' && (
+                                <div className="alert-box alert-warning">
+                                  <span className="alert-icon">ℹ️</span>
+                                  <div className="alert-body">
+                                    <strong>Target Unsupported for Automated Modernization:</strong>{' '}
+                                    {changeSet.unsupportedReason ||
+                                      'This modernization target requires manual source refactoring or is not present in the package manifest. Automated changeset generation was safely bypassed.'}
+                                  </div>
+                                </div>
+                              )}
+
+                              {/* Lockfile Inconsistency Notice */}
+                              {changeSet.lockfileNotice && (
+                                <div className="lockfile-notice-card">
+                                  <span className="lfn-icon">⚠️</span>
+                                  <div className="lfn-body">
+                                    <strong>Lockfile Consistency Notice:</strong>{' '}
+                                    {changeSet.lockfileNotice}
+                                    <div className="lfn-sub">
+                                      Modernization Engine modifies manifest declarations only and
+                                      strictly avoids running arbitrary terminal commands or
+                                      automatic package installations.
+                                    </div>
+                                  </div>
+                                </div>
+                              )}
+
+                              {/* Stale-File Conflict Alert */}
+                              {applyResult?.staleConflicts &&
+                                applyResult.staleConflicts.length > 0 && (
+                                  <div className="alert-box alert-error">
+                                    <span className="alert-icon">⛔</span>
+                                    <div className="alert-body">
+                                      <strong>
+                                        Stale-File Conflict Detected (Application Aborted):
+                                      </strong>
+                                      <p className="conflict-desc">
+                                        One or more target files were modified externally after this
+                                        proposal was generated. To protect your work from being
+                                        clobbered, the transaction was safely aborted.
+                                      </p>
+                                      <ul className="conflict-list font-mono text-small">
+                                        {applyResult.staleConflicts.map((c) => (
+                                          <li key={c.filePath}>
+                                            {c.filePath} (expected: {c.expectedHash.slice(0, 10)}
+                                            ..., actual: {c.currentHash.slice(0, 10)}...)
+                                          </li>
+                                        ))}
+                                      </ul>
+                                      <button
+                                        className="btn-secondary btn-small mt-2"
+                                        onClick={() => handleGenerateChangeProposal()}
+                                      >
+                                        🔄 Regenerate Proposal with Latest File State
+                                      </button>
+                                    </div>
+                                  </div>
+                                )}
+
+                              {/* Operations List & Exact Diff Viewer */}
+                              {changeSet.changes.length > 0 && (
+                                <div className="proposed-changes-section">
+                                  <div className="changes-section-title">
+                                    Proposed Operations ({changeSet.changes.length})
+                                  </div>
+
+                                  <div className="changes-list">
+                                    {changeSet.changes.map((change) => (
+                                      <div key={change.id} className="change-operation-card">
+                                        <div
+                                          className="change-op-header"
+                                          onClick={() =>
+                                            setExpandedDiffId(
+                                              expandedDiffId === change.id ? null : change.id
+                                            )
+                                          }
+                                        >
+                                          <div className="change-op-title-row">
+                                            <span className="change-op-type-tag">
+                                              {change.operation.replace(/_/g, ' ')}
+                                            </span>
+                                            <span className="change-op-file font-mono">
+                                              {change.filePath}
+                                            </span>
+                                            <span className={`risk-pill risk-${change.risk}`}>
+                                              {change.risk} RISK
+                                            </span>
+                                          </div>
+                                          <div className="change-op-toggle">
+                                            {expandedDiffId === change.id
+                                              ? '▼ Hide Diff'
+                                              : '▶ View Exact Diff'}
+                                          </div>
+                                        </div>
+
+                                        <div className="change-op-desc">
+                                          {change.description} —{' '}
+                                          <span className="text-dim">{change.reason}</span>
+                                        </div>
+
+                                        <div className="change-hash-row font-mono text-small">
+                                          <span className="hash-label">Original SHA-256:</span>
+                                          <span className="hash-val">
+                                            {change.originalContentHash.slice(0, 16)}...
+                                          </span>
+                                          <span className="hash-arrow">➔</span>
+                                          <span className="hash-label">Resulting SHA-256:</span>
+                                          <span className="hash-val">
+                                            {change.resultingContentHash.slice(0, 16)}...
+                                          </span>
+                                        </div>
+
+                                        {expandedDiffId === change.id && change.diff && (
+                                          <div className="diff-container">
+                                            <div className="diff-header font-mono">
+                                              <span>{change.filePath}</span>
+                                              <span className="text-dim">Unified Diff</span>
+                                            </div>
+                                            <pre className="diff-pre font-mono">
+                                              {change.diff.split('\n').map((line, idx) => {
+                                                let lineClass = 'diff-line'
+                                                if (
+                                                  line.startsWith('+') &&
+                                                  !line.startsWith('+++')
+                                                ) {
+                                                  lineClass += ' diff-line-add'
+                                                } else if (
+                                                  line.startsWith('-') &&
+                                                  !line.startsWith('---')
+                                                ) {
+                                                  lineClass += ' diff-line-del'
+                                                } else if (line.startsWith('@@')) {
+                                                  lineClass += ' diff-line-hunk'
+                                                }
+                                                return (
+                                                  <div key={idx} className={lineClass}>
+                                                    {line}
+                                                  </div>
+                                                )
+                                              })}
+                                            </pre>
+                                          </div>
+                                        )}
+                                      </div>
+                                    ))}
+                                  </div>
+                                </div>
+                              )}
+
+                              {/* Human Approval Bar (when review_required) */}
+                              {changeSet.status === 'review_required' &&
+                                changeSet.supportStatus === 'supported' && (
+                                  <div className="human-approval-card">
+                                    <div className="approval-warning-text">
+                                      <strong>Explicit Human Approval Required:</strong> Applying
+                                      this proposal will atomically modify{' '}
+                                      <code>{changeSet.summary.totalFiles}</code> file(s). An
+                                      immutable recovery record will be persisted in your
+                                      application data directory.
+                                    </div>
+                                    <div className="approval-actions-row">
+                                      <button
+                                        className="btn-success"
+                                        disabled={isApplyingChanges}
+                                        onClick={handleApplyChangeSet}
+                                      >
+                                        {isApplyingChanges ? (
+                                          <>
+                                            <span className="btn-spinner" /> Applying Approved
+                                            Changes...
+                                          </>
+                                        ) : (
+                                          '✓ Approve & Apply Changes'
+                                        )}
+                                      </button>
+                                      <button
+                                        className="btn-secondary"
+                                        disabled={isApplyingChanges}
+                                        onClick={handleRejectProposal}
+                                      >
+                                        ✕ Reject Proposal
+                                      </button>
+                                    </div>
+                                  </div>
+                                )}
+
+                              {/* Rejected State */}
+                              {changeSet.status === 'rejected' && (
+                                <div className="alert-box alert-secondary">
+                                  <span className="alert-icon">✕</span>
+                                  <div className="alert-body">
+                                    <strong>Proposal Rejected:</strong> Changes were discarded by
+                                    the user. No project files were modified.
+                                  </div>
+                                </div>
+                              )}
+
+                              {/* Successfully Applied State */}
+                              {changeSet.status === 'applied' && applyResult && (
+                                <div className="apply-success-card">
+                                  <div className="asc-header">
+                                    <span className="asc-icon">✅</span>
+                                    <div>
+                                      <h6 className="asc-title">
+                                        Modernization Changes Applied Successfully
+                                      </h6>
+                                      <div className="asc-sub">
+                                        Candidate state created. Pre-modernization recovery record
+                                        saved outside the project repository.
+                                      </div>
+                                    </div>
+                                  </div>
+
+                                  <div className="asc-details font-mono text-small">
+                                    <div>
+                                      Modified files: {applyResult.modifiedFiles.join(', ')}
+                                    </div>
+                                    <div>
+                                      Candidate Status:{' '}
+                                      <strong>{applyResult.candidateStatus}</strong>
+                                    </div>
+                                    <div>Recovery Record: {applyResult.recoveryRecordId}</div>
+                                  </div>
+
+                                  <div className="asc-guidance-box">
+                                    <strong>Next Step Guidance:</strong> {applyResult.guidance}
+                                  </div>
+
+                                  <div className="asc-actions-row">
+                                    <button
+                                      className="btn-primary"
+                                      onClick={() => setActiveTab('verification')}
+                                    >
+                                      🛡️ Run Candidate Verification ➔
+                                    </button>
+                                    <button
+                                      className="btn-danger-outline"
+                                      disabled={isRollingBack}
+                                      onClick={handleRollbackChangeSet}
+                                    >
+                                      {isRollingBack ? (
+                                        <>
+                                          <span className="btn-spinner" /> Rolling Back...
+                                        </>
+                                      ) : (
+                                        '↺ Safe Rollback Changes'
+                                      )}
+                                    </button>
+                                  </div>
+                                </div>
+                              )}
+
+                              {/* Rolled Back State */}
+                              {changeSet.status === 'rolled_back' && rollbackResult && (
+                                <div className="alert-box alert-success">
+                                  <span className="alert-icon">↺</span>
+                                  <div className="alert-body">
+                                    <strong>Rollback Completed:</strong> Project files have been
+                                    faithfully restored to their exact pre-modernization state using
+                                    the recovery record.
+                                    <div className="font-mono text-small mt-1">
+                                      Restored files: {rollbackResult.restoredFiles.join(', ')}
+                                    </div>
+                                  </div>
+                                </div>
+                              )}
+                            </div>
+                          )}
                         </div>
                       </>
                     )}

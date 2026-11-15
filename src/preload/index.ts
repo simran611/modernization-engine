@@ -16,7 +16,11 @@ const api: ModernizationEngineAPI = Object.freeze({
   getSuggestedModernizationTargets: () =>
     ipcRenderer.invoke('app:get-suggested-modernization-targets'),
   analyzeModernizationImpact: (target) =>
-    ipcRenderer.invoke('app:analyze-modernization-impact', target)
+    ipcRenderer.invoke('app:analyze-modernization-impact', target),
+  generateChangeProposal: (target) => ipcRenderer.invoke('app:generate-change-proposal', target),
+  applyChangeSet: (changeSetId) => ipcRenderer.invoke('app:apply-changeset', changeSetId),
+  rollbackChangeSet: (changeSetId) => ipcRenderer.invoke('app:rollback-changeset', changeSetId),
+  getActiveChangeSet: () => ipcRenderer.invoke('app:get-active-changeset')
 })
 
 // Enforce context isolation

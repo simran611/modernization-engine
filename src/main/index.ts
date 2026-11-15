@@ -11,6 +11,13 @@ import {
   getSuggestedModernizationTargets,
   analyzeModernizationImpact
 } from './services/migrationPlanner'
+import { generateChangeSet } from './services/changePlanner'
+import {
+  applyChangeSet,
+  rollbackChangeSet,
+  storeChangeSet,
+  getLatestActiveChangeSet
+} from './services/changeExecutor'
 import type {
   Baseline,
   CandidateRun,
@@ -639,6 +646,158 @@ function registerIpcHandlers(): void {
         error: err instanceof Error ? err.message : String(err),
         timestamp: Date.now()
       }
+    }
+  })
+
+  // Milestone 5: Generate deterministic ChangeSet proposal
+  ipcMain.handle('app:generate-change-proposal', async (event, target?: unknown) => {
+    validateIpcSender(event)
+    if (!currentSelectedProjectRoot) {
+      return {
+        success: false,
+        error: 'No project is currently selected',
+        timestamp: Date.now()
+      }
+    }
+
+    if (!target || typeof target !== 'object') {
+      return {
+        success: false,
+        error: 'Invalid modernization target payload.',
+        timestamp: Date.now()
+      }
+    }
+
+    const modTarget = target as Partial<ModernizationTarget>
+    if (!modTarget.id || !modTarget.type || !modTarget.targetVersion) {
+      return {
+        success: false,
+        error: 'Malformed target: id, type, and targetVersion are required.',
+        timestamp: Date.now()
+      }
+    }
+
+    const sanitizedTarget: ModernizationTarget = {
+      id: String(modTarget.id).trim(),
+      type: modTarget.type,
+      title: String(modTarget.title || modTarget.id).trim(),
+      description: String(modTarget.description || '').trim(),
+      packageName: modTarget.packageName ? String(modTarget.packageName).trim() : undefined,
+      currentVersion: String(modTarget.currentVersion || 'latest').trim(),
+      targetVersion: String(modTarget.targetVersion).trim(),
+      replacementPackage: modTarget.replacementPackage
+        ? String(modTarget.replacementPackage).trim()
+        : undefined
+    }
+
+    try {
+      const summary = await inspectProject(currentSelectedProjectRoot)
+      const checks = await detectVerificationChecks(currentSelectedProjectRoot)
+      const changeSet = await generateChangeSet(
+        currentSelectedProjectRoot,
+        summary,
+        sanitizedTarget,
+        checks
+      )
+
+      storeChangeSet(changeSet)
+
+      return {
+        success: true,
+        data: changeSet,
+        timestamp: Date.now()
+      }
+    } catch (err) {
+      console.error('Generate change proposal error:', err)
+      return {
+        success: false,
+        error: err instanceof Error ? err.message : String(err),
+        timestamp: Date.now()
+      }
+    }
+  })
+
+  // Milestone 5: Apply approved ChangeSet with stale-file checks & recovery records
+  ipcMain.handle('app:apply-changeset', async (event, changeSetId?: unknown) => {
+    validateIpcSender(event)
+    if (!currentSelectedProjectRoot) {
+      return {
+        success: false,
+        error: 'No project is currently selected',
+        timestamp: Date.now()
+      }
+    }
+
+    if (!changeSetId || typeof changeSetId !== 'string') {
+      return {
+        success: false,
+        error: 'Invalid changeSetId provided',
+        timestamp: Date.now()
+      }
+    }
+
+    try {
+      const result = await applyChangeSet(currentSelectedProjectRoot, changeSetId.trim(), true)
+      return {
+        success: result.success,
+        data: result,
+        error: result.error,
+        timestamp: Date.now()
+      }
+    } catch (err) {
+      console.error('Apply changeset error:', err)
+      return {
+        success: false,
+        error: err instanceof Error ? err.message : String(err),
+        timestamp: Date.now()
+      }
+    }
+  })
+
+  // Milestone 5: Rollback applied ChangeSet using recovery records
+  ipcMain.handle('app:rollback-changeset', async (event, changeSetId?: unknown) => {
+    validateIpcSender(event)
+    if (!currentSelectedProjectRoot) {
+      return {
+        success: false,
+        error: 'No project is currently selected',
+        timestamp: Date.now()
+      }
+    }
+
+    if (!changeSetId || typeof changeSetId !== 'string') {
+      return {
+        success: false,
+        error: 'Invalid changeSetId provided',
+        timestamp: Date.now()
+      }
+    }
+
+    try {
+      const result = await rollbackChangeSet(currentSelectedProjectRoot, changeSetId.trim())
+      return {
+        success: result.success,
+        data: result,
+        error: result.error,
+        timestamp: Date.now()
+      }
+    } catch (err) {
+      console.error('Rollback changeset error:', err)
+      return {
+        success: false,
+        error: err instanceof Error ? err.message : String(err),
+        timestamp: Date.now()
+      }
+    }
+  })
+
+  // Milestone 5: Get latest active ChangeSet
+  ipcMain.handle('app:get-active-changeset', async (event) => {
+    validateIpcSender(event)
+    return {
+      success: true,
+      data: getLatestActiveChangeSet(),
+      timestamp: Date.now()
     }
   })
 }

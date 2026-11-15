@@ -84,7 +84,7 @@ A local-first desktop application for software modernization and migration verif
 - **Important Behavioral Limitations:**
   - Passing a static typecheck or test suite is strong empirical evidence, but does **not** mathematically prove universal behavioral equivalence across untested code paths. This limitation is explicitly stated in both the UI and documentation.
 
-### Milestone 4: Modernization Impact Analysis & Migration Planning (Current)
+### Milestone 4: Modernization Impact Analysis & Migration Planning
 
 - **Answers the Core Question:**
   - _"If I modernize this project, what parts of the codebase may be affected, why are they affected, and what should I verify?"_
@@ -115,6 +115,34 @@ A local-first desktop application for software modernization and migration verif
   - The impact analyzer and migration planner operates **strictly read-only** in memory.
   - Never edits code files, modifies `package.json`, installs/uninstalls dependencies, mutates lockfiles, executes migration scripts, or performs git operations.
 
+### Milestone 5: Controlled Modernization (Current)
+
+- **Answers the Core Question:**
+  - _"How do I safely and deterministically apply approved modernization changes with complete reviewability and guaranteed rollback recovery?"_
+- **Controlled, Human-Approved Change Pipeline:**
+  - **Deterministic ChangeSet Proposal:** Consumes selected modernization targets and impact analysis to generate exact, reviewable changesets (`ChangeSet`).
+  - **Zero Autonomous Modifications:** No AI agents, no autonomous code rewriting, no silent file modifications. Every change requires explicit user approval (`review_required`).
+  - **Unified Diff Generation:** Computes line-by-line unified diffs with context lines, displaying exact before-and-after views for human review.
+  - **Content Hashing:** Calculates cryptographic SHA-256 digests (`originalContentHash` and `resultingContentHash`) for all target files to guarantee exact byte-level verification.
+- **Supported Change Operations:**
+  - `dependency_version_update`: Updates target package and coupled companion packages in `package.json` (e.g., `react`, `react-dom`, `@types/react`).
+  - `manifest_dependency_add`: Adds replacement package to manifest.
+  - `manifest_dependency_remove`: Removes deprecated package from manifest.
+  - Runtime upgrades: Modifies `engines.node` specification in `package.json`.
+  - Unsupported targets (e.g. undeclared packages or complex refactors) are explicitly marked `unsupported` with clear reasons.
+- **Defensive Execution & Stale-File Protection:**
+  - Validates pre-execution file hashes against expected hashes. If any file changed externally after proposal generation, the transaction immediately aborts without modifying any files.
+  - Performs atomic file writes with automatic rollback if any file write fails.
+  - Enforces strict path security, rejecting directory traversal (`..`), absolute paths, or escaping project root.
+- **Safe Recovery & Rollback Records:**
+  - Saves full pre-modification file contents and hashes outside the project repository in application user data (`userData/recovery-records/<id>.json`).
+  - One-click rollback restores exact pre-modernization state, refusing to overwrite files if they were externally modified after application.
+- **Seamless Milestone 3 Verification Handoff:**
+  - Once changes are applied, marks candidate state as `READY_FOR_VERIFICATION` and routes directly to the Milestone 3 Verification runner to compare candidate behavior against the immutable baseline.
+- **Lockfile & Terminal Policy:**
+  - Displays explicit lockfile notices advising users to run their package manager's installation command according to their team's security policy.
+  - Does NOT run `npm install` automatically or chain arbitrary shell commands.
+
 ## Project Structure
 
 ```
@@ -131,7 +159,8 @@ modernization-engine/
 │   ├── projectScanner.test.ts
 │   ├── compatibilityAnalysis.test.ts
 │   ├── verificationEngine.test.ts
-│   └── migrationPlanner.test.ts
+│   ├── migrationPlanner.test.ts
+│   └── changeExecution.test.ts
 └── src/
     ├── main/                  # Electron main process
     │   ├── index.ts           # App lifecycle, IPC validation, window management
@@ -143,17 +172,19 @@ modernization-engine/
     │       ├── verificationRunner.ts     # Safe, bounded child process execution runner
     │       ├── verificationComparator.ts # Deterministic baseline vs candidate comparison
     │       ├── verificationStorage.ts    # Project-isolated immutable verification storage
-    │       └── migrationPlanner.ts       # Impact analysis & deterministic migration planner
+    │       ├── migrationPlanner.ts       # Impact analysis & deterministic migration planner
+    │       ├── changePlanner.ts          # Deterministic changeset proposal & diff generator
+    │       └── changeExecutor.ts         # Atomic change executor & recovery rollback manager
     ├── preload/               # Secure contextBridge preload script & types
-    │   ├── index.d.ts         # TypeScript contracts for window.api, Targets, & Migration Plans
+    │   ├── index.d.ts         # TypeScript contracts for window.api, Targets, & ChangeSets
     │   └── index.ts           # Restricted, frozen contextBridge exposure
     └── renderer/              # React frontend application
         ├── index.html         # HTML entry point with CSP
         └── src/
-            ├── App.tsx        # Project workspace, findings, verification, and migration planner UI
+            ├── App.tsx        # Workspace, findings, verification, planner, & changeset pipeline UI
             ├── main.tsx       # React root mounting
             ├── env.d.ts
-            └── assets/        # Visual styles, pipeline cards, and modal dialogs
+            └── assets/        # Visual styles, diff viewer, pipeline cards, and modal dialogs
 ```
 
 ## Available Scripts
