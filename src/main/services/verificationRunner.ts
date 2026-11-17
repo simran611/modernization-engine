@@ -160,12 +160,22 @@ export async function executeVerificationCheck(
     }, timeoutMs)
 
     try {
-      child = spawn(resolvedBin, args, {
-        cwd: projectRoot,
-        shell: false,
-        windowsHide: true,
-        env: buildSanitizedEnvironment()
-      })
+      if (process.platform === 'win32' && resolvedBin.toLowerCase().endsWith('.cmd')) {
+        const comSpec = process.env['ComSpec'] || 'cmd.exe'
+        child = spawn(comSpec, ['/d', '/s', '/c', resolvedBin, ...args], {
+          cwd: projectRoot,
+          shell: false,
+          windowsHide: true,
+          env: buildSanitizedEnvironment()
+        })
+      } else {
+        child = spawn(resolvedBin, args, {
+          cwd: projectRoot,
+          shell: false,
+          windowsHide: true,
+          env: buildSanitizedEnvironment()
+        })
+      }
     } catch (err) {
       clearTimeout(timeoutTimer)
       const msg = err instanceof Error ? err.message : String(err)

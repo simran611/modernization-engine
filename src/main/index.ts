@@ -17,13 +17,18 @@ import {
   rollbackChangeSet,
   storeChangeSet,
   clearActiveChangeSets,
-  getLatestActiveChangeSet
+  getLatestActiveChangeSet,
+  getChangeSet
 } from './services/changeExecutor'
+import { detectDependencySyncState, executeDependencySync } from './services/dependencySyncDetector'
+import { verifyCandidateChangeSet } from './services/candidateVerifier'
 import type {
   Baseline,
   CandidateRun,
   VerificationRunRequest,
-  ModernizationTarget
+  ModernizationTarget,
+  CandidateVerificationRequest,
+  DependencySyncRequest
 } from '../preload/index.d'
 
 // Explicitly allowed external destinations (HTTPS only)
@@ -824,6 +829,165 @@ function registerIpcHandlers(): void {
       success: true,
       data: getLatestActiveChangeSet(),
       timestamp: Date.now()
+    }
+  })
+
+  // Milestone 6: Get dependency synchronization state for an applied or active target
+  ipcMain.handle('app:get-dependency-sync-state', async (event, changeSetId?: unknown) => {
+    validateIpcSender(event)
+    if (!currentSelectedProjectRoot) {
+      return {
+        success: false,
+        error: 'No project is currently selected',
+        timestamp: Date.now()
+      }
+    }
+
+    try {
+      const activeCS =
+        typeof changeSetId === 'string' && changeSetId.trim()
+          ? getChangeSet(changeSetId.trim()) || getLatestActiveChangeSet()
+          : getLatestActiveChangeSet()
+
+      if (!activeCS) {
+        return {
+          success: false,
+          error: 'No active modernization ChangeSet found to inspect dependency state.',
+          timestamp: Date.now()
+        }
+      }
+
+      const summary = await inspectProject(currentSelectedProjectRoot)
+      const syncState = await detectDependencySyncState(
+        currentSelectedProjectRoot,
+        activeCS.target,
+        summary.packageManager
+      )
+
+      return {
+        success: true,
+        data: syncState,
+        timestamp: Date.now()
+      }
+    } catch (err) {
+      console.error('Get dependency sync state error:', err)
+      return {
+        success: false,
+        error: err instanceof Error ? err.message : String(err),
+        timestamp: Date.now()
+      }
+    }
+  })
+
+  // Milestone 6: Candidate Verification linked to applied ChangeSet
+  ipcMain.handle('app:run-candidate-verification', async (event, request?: unknown) => {
+    validateIpcSender(event)
+    if (!currentSelectedProjectRoot) {
+      return {
+        success: false,
+        error: 'No project is currently selected',
+        timestamp: Date.now()
+      }
+    }
+
+    const req = request as Partial<CandidateVerificationRequest>
+    if (!req || typeof req !== 'object' || !req.changeSetId) {
+      return {
+        success: false,
+        error: 'Invalid request: changeSetId is required for candidate verification.',
+        timestamp: Date.now()
+      }
+    }
+
+    if (req.userApproved !== true) {
+      return {
+        success: false,
+        error:
+          'Execution rejected: explicit user approval is strictly required before candidate verification can proceed.',
+        timestamp: Date.now()
+      }
+    }
+
+    try {
+      const summary = await inspectProject(currentSelectedProjectRoot)
+      const context = await verifyCandidateChangeSet(
+        currentSelectedProjectRoot,
+        req.changeSetId.trim(),
+        true,
+        Array.isArray(req.checkIds) ? req.checkIds : undefined,
+        { packageManager: summary.packageManager }
+      )
+
+      return {
+        success: true,
+        data: context,
+        timestamp: Date.now()
+      }
+    } catch (err) {
+      console.error('Candidate verification error:', err)
+      return {
+        success: false,
+        error: err instanceof Error ? err.message : String(err),
+        timestamp: Date.now()
+      }
+    }
+  })
+
+  // Milestone 6: Safely synchronize dependencies with explicit approval
+  ipcMain.handle('app:sync-dependencies', async (event, request?: unknown) => {
+    validateIpcSender(event)
+    if (!currentSelectedProjectRoot) {
+      return {
+        success: false,
+        error: 'No project is currently selected',
+        timestamp: Date.now()
+      }
+    }
+
+    const req = request as Partial<DependencySyncRequest>
+    if (!req || req.userApproved !== true) {
+      return {
+        success: false,
+        error:
+          'Execution rejected: explicit user approval is strictly required before running package manager synchronization.',
+        timestamp: Date.now()
+      }
+    }
+
+    try {
+      const summary = await inspectProject(currentSelectedProjectRoot)
+      const result = await executeDependencySync(
+        currentSelectedProjectRoot,
+        summary.packageManager,
+        true
+      )
+
+      const activeCS = getLatestActiveChangeSet()
+      let syncState
+      if (activeCS) {
+        syncState = await detectDependencySyncState(
+          currentSelectedProjectRoot,
+          activeCS.target,
+          summary.packageManager
+        )
+      }
+
+      return {
+        success: result.success,
+        data: {
+          ...result,
+          syncState
+        },
+        error: result.error,
+        timestamp: Date.now()
+      }
+    } catch (err) {
+      console.error('Dependency sync error:', err)
+      return {
+        success: false,
+        error: err instanceof Error ? err.message : String(err),
+        timestamp: Date.now()
+      }
     }
   })
 }

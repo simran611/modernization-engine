@@ -102,6 +102,7 @@ export interface Baseline {
 export interface CandidateRun {
   id: string
   baselineId: string
+  changeSetId?: string
   projectId: string
   projectName: string
   projectPath: string
@@ -160,6 +161,7 @@ export interface VerificationHistory {
   baselines: Baseline[]
   candidateRuns: CandidateRun[]
   latestComparisons: Record<string, ComparisonResult>
+  candidateContexts?: CandidateVerificationContext[]
 }
 
 export interface VerificationRunRequest {
@@ -493,6 +495,97 @@ export interface ModernizationEngineAPI {
   ) => Promise<IPCResponse<ChangeExecutionResult>>
   rollbackChangeSet: (changeSetId: string) => Promise<IPCResponse<RollbackResult>>
   getActiveChangeSet: () => Promise<IPCResponse<ChangeSet | null>>
+
+  // --- Milestone 6: Candidate Verification & Evidence Methods ---
+  getDependencySyncState: (changeSetId?: string) => Promise<IPCResponse<DependencySyncState>>
+  runCandidateVerification: (
+    request: CandidateVerificationRequest
+  ) => Promise<IPCResponse<CandidateVerificationContext>>
+  syncDependencies: (request: DependencySyncRequest) => Promise<IPCResponse<DependencySyncResult>>
+}
+
+// --- Milestone 6: Candidate Verification & Evidence Contracts ---
+
+export type DependencySyncStatus =
+  'synchronized' | 'not_synchronized' | 'unknown' | 'not_required' | 'blocked'
+
+export interface DependencySyncEvidence {
+  packageName?: string
+  expectedVersion?: string
+  installedVersion?: string | null
+  lockfileVersion?: string | null
+  details: string
+  source: string
+}
+
+export interface DependencySyncState {
+  status: DependencySyncStatus
+  packageManager: 'npm' | 'yarn' | 'pnpm' | 'bun' | 'Unknown'
+  targetType: ModernizationTargetType
+  details: string
+  evidence: DependencySyncEvidence[]
+  limitations: string[]
+  suggestedAction?: string
+}
+
+export type CandidateVerificationOutcome =
+  | 'no_regression_detected'
+  | 'regression_detected'
+  | 'improved'
+  | 'not_comparable'
+  | 'verification_blocked'
+
+export interface CandidateEvidenceItem {
+  id: string
+  title: string
+  observation: string
+  whyItMatters: string
+  source: string
+  limitation?: string
+  severity: 'info' | 'warning' | 'error' | 'positive'
+}
+
+export interface CandidateCheckExecution {
+  check: VerificationCheck
+  baseline?: Baseline
+  candidateRun?: CandidateRun
+  comparison?: ComparisonResult
+  outcome: ComparisonStatus | 'blocked'
+}
+
+export interface CandidateVerificationContext {
+  id: string
+  projectId: string
+  projectName: string
+  projectPath: string
+  changeSetId: string
+  target: ModernizationTarget
+  appliedTimestamp: number
+  verifiedTimestamp: number
+  dependencySyncState: DependencySyncState
+  checksExecuted: CandidateCheckExecution[]
+  outcome: CandidateVerificationOutcome
+  outcomeReason: string
+  evidence: CandidateEvidenceItem[]
+  limitations: string[]
+}
+
+export interface CandidateVerificationRequest {
+  changeSetId: string
+  userApproved: boolean
+  checkIds?: string[]
+}
+
+export interface DependencySyncRequest {
+  userApproved: boolean
+}
+
+export interface DependencySyncResult {
+  success: boolean
+  packageManager: string
+  output: string
+  error?: string
+  syncState?: DependencySyncState
 }
 
 declare global {

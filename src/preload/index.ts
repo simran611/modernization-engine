@@ -21,7 +21,12 @@ const api: ModernizationEngineAPI = Object.freeze({
   applyChangeSet: (changeSetId, userApproved = true) =>
     ipcRenderer.invoke('app:apply-changeset', changeSetId, userApproved),
   rollbackChangeSet: (changeSetId) => ipcRenderer.invoke('app:rollback-changeset', changeSetId),
-  getActiveChangeSet: () => ipcRenderer.invoke('app:get-active-changeset')
+  getActiveChangeSet: () => ipcRenderer.invoke('app:get-active-changeset'),
+  getDependencySyncState: (changeSetId) =>
+    ipcRenderer.invoke('app:get-dependency-sync-state', changeSetId),
+  runCandidateVerification: (request) =>
+    ipcRenderer.invoke('app:run-candidate-verification', request),
+  syncDependencies: (request) => ipcRenderer.invoke('app:sync-dependencies', request)
 })
 
 // Enforce context isolation

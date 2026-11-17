@@ -7,7 +7,8 @@ import type {
   Baseline,
   CandidateRun,
   ComparisonResult,
-  VerificationHistory
+  VerificationHistory,
+  CandidateVerificationContext
 } from '../../preload/index.d'
 
 const req = createRequire(import.meta.url)
@@ -77,7 +78,8 @@ export async function loadHistory(projectPath: string): Promise<VerificationHist
       latestComparisons:
         parsed.latestComparisons && typeof parsed.latestComparisons === 'object'
           ? parsed.latestComparisons
-          : {}
+          : {},
+      candidateContexts: Array.isArray(parsed.candidateContexts) ? parsed.candidateContexts : []
     }
   } catch (err: unknown) {
     const isEnoent =
@@ -97,9 +99,31 @@ export async function loadHistory(projectPath: string): Promise<VerificationHist
     return {
       baselines: [],
       candidateRuns: [],
-      latestComparisons: {}
+      latestComparisons: {},
+      candidateContexts: []
     }
   }
+}
+
+/**
+ * Saves a candidate verification context linked to an applied ChangeSet.
+ */
+export async function saveCandidateVerificationContext(
+  projectPath: string,
+  context: CandidateVerificationContext
+): Promise<void> {
+  const storageDir = getStorageDirectory()
+  await fs.promises.mkdir(storageDir, { recursive: true })
+
+  const history = await loadHistory(projectPath)
+  if (!history.candidateContexts) {
+    history.candidateContexts = []
+  }
+
+  history.candidateContexts.push(context)
+
+  const filePath = getProjectStorageFile(projectPath)
+  await fs.promises.writeFile(filePath, JSON.stringify(history, null, 2), 'utf8')
 }
 
 /**

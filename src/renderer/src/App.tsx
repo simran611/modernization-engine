@@ -16,7 +16,9 @@ import type {
   ModernizationAnalysisResult,
   ChangeSet,
   ChangeExecutionResult,
-  RollbackResult
+  RollbackResult,
+  CandidateVerificationContext,
+  DependencySyncState
 } from '../../preload/index.d'
 
 const TARGET_NODE_OPTIONS = [
@@ -86,6 +88,18 @@ function App(): React.JSX.Element {
   const [isRollingBack, setIsRollingBack] = useState<boolean>(false)
   const [rollbackResult, setRollbackResult] = useState<RollbackResult | null>(null)
   const [expandedDiffId, setExpandedDiffId] = useState<string | null>(null)
+
+  // Milestone 6 Candidate Verification & Evidence State
+  const [candidateContext, setCandidateContext] = useState<CandidateVerificationContext | null>(
+    null
+  )
+  const [dependencySyncState, setDependencySyncState] = useState<DependencySyncState | null>(null)
+  const [isLoadingSyncState, setIsLoadingSyncState] = useState<boolean>(false)
+  const [isVerifyingCandidate, setIsVerifyingCandidate] = useState<boolean>(false)
+  const [candidateVerifyError, setCandidateVerifyError] = useState<string | null>(null)
+  const [isSyncingDeps, setIsSyncingDeps] = useState<boolean>(false)
+  const [syncDepsOutput, setSyncDepsOutput] = useState<string | null>(null)
+  const [showSyncOutput, setShowSyncOutput] = useState<boolean>(false)
 
   useEffect(() => {
     let isMounted = true
@@ -199,6 +213,7 @@ function App(): React.JSX.Element {
         setApplyResult(res.data)
         setChangeSet((prev) => (prev ? { ...prev, status: 'applied' } : null))
         await loadVerificationData()
+        loadDependencySyncState(changeSet.id)
       } else {
         setProposalError(res.error || 'Failed to apply change set')
         if (res.data?.staleConflicts && res.data.staleConflicts.length > 0) {
@@ -232,6 +247,72 @@ function App(): React.JSX.Element {
       setProposalError(err instanceof Error ? err.message : String(err))
     } finally {
       setIsRollingBack(false)
+    }
+  }
+
+  const loadDependencySyncState = async (csId?: string): Promise<void> => {
+    if (!window.api?.getDependencySyncState) return
+    setIsLoadingSyncState(true)
+    try {
+      const res = await window.api.getDependencySyncState(csId)
+      if (res.success && res.data) {
+        setDependencySyncState(res.data)
+      }
+    } catch (err) {
+      console.error('Failed to load dependency sync state:', err)
+    } finally {
+      setIsLoadingSyncState(false)
+    }
+  }
+
+  const handleRunCandidateVerification = async (): Promise<void> => {
+    const cs = changeSet || (await window.api?.getActiveChangeSet())?.data
+    if (!cs || !window.api?.runCandidateVerification) return
+
+    setIsVerifyingCandidate(true)
+    setCandidateVerifyError(null)
+    try {
+      const res = await window.api.runCandidateVerification({
+        changeSetId: cs.id,
+        userApproved: true
+      })
+      if (res.success && res.data) {
+        setCandidateContext(res.data)
+        setDependencySyncState(res.data.dependencySyncState)
+        await loadVerificationData()
+      } else {
+        setCandidateVerifyError(res.error || 'Failed to complete candidate verification')
+      }
+    } catch (err) {
+      console.error('Failed to run candidate verification:', err)
+      setCandidateVerifyError(err instanceof Error ? err.message : String(err))
+    } finally {
+      setIsVerifyingCandidate(false)
+    }
+  }
+
+  const handleSyncDependencies = async (): Promise<void> => {
+    if (!window.api?.syncDependencies) return
+
+    setIsSyncingDeps(true)
+    try {
+      const res = await window.api.syncDependencies({ userApproved: true })
+      if (res.data) {
+        setSyncDepsOutput(
+          res.data.output || (res.data.error ? `Error: ${res.data.error}` : 'Install completed.')
+        )
+        if (res.data.syncState) {
+          setDependencySyncState(res.data.syncState)
+        }
+      }
+      await loadDependencySyncState(changeSet?.id)
+      setShowSyncOutput(true)
+    } catch (err) {
+      console.error('Failed to sync dependencies:', err)
+      setSyncDepsOutput(err instanceof Error ? err.message : String(err))
+      setShowSyncOutput(true)
+    } finally {
+      setIsSyncingDeps(false)
     }
   }
 
@@ -305,6 +386,10 @@ function App(): React.JSX.Element {
           setApplyResult(null)
           setRollbackResult(null)
           setProposalError(null)
+          setCandidateContext(null)
+          setDependencySyncState(null)
+          setCandidateVerifyError(null)
+          setSyncDepsOutput(null)
           loadVerificationData()
           loadModernizationTargets()
         }
@@ -860,6 +945,255 @@ function App(): React.JSX.Element {
                         Refresh Verification
                       </button>
                     </div>
+
+                    {/* Milestone 6: Candidate Verification & Evidence Panel */}
+                    {(changeSet?.status === 'applied' || candidateContext) && (
+                      <div className="candidate-verification-panel">
+                        <div className="cv-header-row">
+                          <div>
+                            <div className="badge-type">Candidate Modernization State</div>
+                            <h5 className="cv-panel-title">Candidate Verification & Evidence</h5>
+                            <p className="cv-panel-sub">
+                              Target:{' '}
+                              <strong>
+                                {changeSet?.target.title || candidateContext?.target.title}
+                              </strong>{' '}
+                              • ChangeSet:{' '}
+                              <code>{changeSet?.id || candidateContext?.changeSetId}</code>
+                            </p>
+                          </div>
+                          <div>
+                            <button
+                              className="btn-primary"
+                              disabled={isVerifyingCandidate || isSyncingDeps}
+                              onClick={handleRunCandidateVerification}
+                            >
+                              {isVerifyingCandidate ? (
+                                <>
+                                  <span className="btn-spinner" /> Verifying Candidate...
+                                </>
+                              ) : (
+                                '▶ Run Candidate Verification'
+                              )}
+                            </button>
+                          </div>
+                        </div>
+
+                        {/* Dependency Synchronization Card */}
+                        <div
+                          className={`dep-sync-card status-${dependencySyncState?.status || 'unknown'}`}
+                        >
+                          <div className="dsc-header">
+                            <span className="dsc-title">
+                              Dependency Synchronization{' '}
+                              {isLoadingSyncState && <span className="btn-spinner" />}
+                            </span>
+                            <span
+                              className={`sync-status-badge badge-${dependencySyncState?.status || 'unknown'}`}
+                            >
+                              STATUS:{' '}
+                              {(dependencySyncState?.status || 'UNKNOWN')
+                                .replace('_', ' ')
+                                .toUpperCase()}
+                            </span>
+                          </div>
+                          <p className="dsc-desc">
+                            {dependencySyncState?.details ||
+                              'Evaluating installed dependency tree in node_modules against requested modernization target...'}
+                          </p>
+
+                          {dependencySyncState?.evidence &&
+                            dependencySyncState.evidence.length > 0 && (
+                              <div className="dsc-evidence-list">
+                                {dependencySyncState.evidence.map((ev, i) => (
+                                  <div key={i} className="dsc-ev-item font-mono text-small">
+                                    <span className="ev-source">[{ev.source}]</span>{' '}
+                                    <span>{ev.details}</span>
+                                  </div>
+                                ))}
+                              </div>
+                            )}
+
+                          {dependencySyncState?.status === 'not_synchronized' && (
+                            <div className="dsc-sync-action-box">
+                              <div className="sync-action-text text-small">
+                                The package manifest was updated, but the installed dependency tree
+                                in <code>node_modules</code> has not been synchronized.
+                              </div>
+                              <button
+                                className="btn-secondary btn-small"
+                                disabled={isSyncingDeps}
+                                onClick={handleSyncDependencies}
+                              >
+                                {isSyncingDeps ? (
+                                  <>
+                                    <span className="btn-spinner" /> Running{' '}
+                                    {project?.packageManager || 'npm'} install...
+                                  </>
+                                ) : (
+                                  `⚡ Synchronize Dependencies (${project?.packageManager || 'npm'} install)`
+                                )}
+                              </button>
+                            </div>
+                          )}
+
+                          {syncDepsOutput && showSyncOutput && (
+                            <div className="sync-output-box font-mono text-small">
+                              <div className="sync-output-header">
+                                <span>Install Command Output</span>
+                                <button
+                                  className="btn-text-toggle"
+                                  onClick={() => setShowSyncOutput(false)}
+                                >
+                                  Hide
+                                </button>
+                              </div>
+                              <pre className="sync-output-pre">{syncDepsOutput}</pre>
+                            </div>
+                          )}
+                        </div>
+
+                        {candidateVerifyError && (
+                          <div className="warning-banner error-banner">
+                            <span className="warning-icon">✕</span>
+                            <span>{candidateVerifyError}</span>
+                          </div>
+                        )}
+
+                        {/* Candidate Verification Results (when executed) */}
+                        {candidateContext && (
+                          <div className="candidate-results-section">
+                            {/* Final Outcome Banner */}
+                            <div
+                              className={`candidate-outcome-banner outcome-${candidateContext.outcome}`}
+                            >
+                              <div className="cob-header">
+                                <span className="cob-label">Candidate Verification Outcome:</span>
+                                <span className="cob-badge">
+                                  {candidateContext.outcome.replace(/_/g, ' ').toUpperCase()}
+                                </span>
+                              </div>
+                              <div className="cob-reason">{candidateContext.outcomeReason}</div>
+                            </div>
+
+                            {/* Checks Executed Comparison Table */}
+                            {candidateContext.checksExecuted.length > 0 && (
+                              <div className="cv-checks-table-wrapper">
+                                <h6 className="cv-sub-title">Executed Verification Checks</h6>
+                                <table className="comparison-table">
+                                  <thead>
+                                    <tr>
+                                      <th>Check</th>
+                                      <th>Baseline</th>
+                                      <th>Candidate</th>
+                                      <th>Duration</th>
+                                      <th>Comparison</th>
+                                    </tr>
+                                  </thead>
+                                  <tbody>
+                                    {candidateContext.checksExecuted.map((ce, i) => (
+                                      <tr key={i}>
+                                        <td>
+                                          <div className="font-semibold">{ce.check.name}</div>
+                                          <code className="text-dim text-small">
+                                            {ce.check.commandDisplay}
+                                          </code>
+                                        </td>
+                                        <td>
+                                          {ce.baseline ? (
+                                            <span className={`status-pill ${ce.baseline.status}`}>
+                                              {ce.baseline.status.toUpperCase()} (code{' '}
+                                              {ce.baseline.exitCode ?? 'none'})
+                                            </span>
+                                          ) : (
+                                            <span className="text-dim">No baseline</span>
+                                          )}
+                                        </td>
+                                        <td>
+                                          {ce.candidateRun ? (
+                                            <span
+                                              className={`status-pill ${ce.candidateRun.status}`}
+                                            >
+                                              {ce.candidateRun.status.toUpperCase()} (code{' '}
+                                              {ce.candidateRun.exitCode ?? 'none'})
+                                            </span>
+                                          ) : (
+                                            <span className="text-dim">Not run</span>
+                                          )}
+                                        </td>
+                                        <td className="font-mono text-small">
+                                          {ce.candidateRun
+                                            ? `${ce.candidateRun.durationMs}ms`
+                                            : '—'}
+                                        </td>
+                                        <td>
+                                          <span className={`comp-badge ${ce.outcome}`}>
+                                            {ce.outcome.replace(/_/g, ' ').toUpperCase()}
+                                          </span>
+                                        </td>
+                                      </tr>
+                                    ))}
+                                  </tbody>
+                                </table>
+                              </div>
+                            )}
+
+                            {/* Structured Evidence Trail */}
+                            {candidateContext.evidence.length > 0 && (
+                              <div className="evidence-trail-section">
+                                <h6 className="cv-sub-title">Structured Evidence Trail</h6>
+                                <div className="evidence-trail-grid">
+                                  {candidateContext.evidence.map((item) => (
+                                    <div
+                                      key={item.id}
+                                      className={`evidence-card severity-${item.severity}`}
+                                    >
+                                      <div className="ec-top">
+                                        <span className="ec-title">{item.title}</span>
+                                        <span className="ec-source font-mono">
+                                          Source: {item.source}
+                                        </span>
+                                      </div>
+                                      <div className="ec-row">
+                                        <strong className="ec-label">Observation:</strong>
+                                        <span className="ec-val">{item.observation}</span>
+                                      </div>
+                                      <div className="ec-row">
+                                        <strong className="ec-label">Why it matters:</strong>
+                                        <span className="ec-val">{item.whyItMatters}</span>
+                                      </div>
+                                      {item.limitation && (
+                                        <div className="ec-row limitation-row">
+                                          <strong className="ec-label">Limitation:</strong>
+                                          <span className="ec-val">{item.limitation}</span>
+                                        </div>
+                                      )}
+                                    </div>
+                                  ))}
+                                </div>
+                              </div>
+                            )}
+
+                            {/* Limitations Box */}
+                            {candidateContext.limitations.length > 0 && (
+                              <div className="verification-limitations-box">
+                                <div className="vlim-title">
+                                  <span className="vlim-icon">ℹ</span>
+                                  <strong>
+                                    Candidate Verification Limitations & Boundary Scope:
+                                  </strong>
+                                </div>
+                                <ul className="vlim-list">
+                                  {candidateContext.limitations.map((lim, idx) => (
+                                    <li key={idx}>{lim}</li>
+                                  ))}
+                                </ul>
+                              </div>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    )}
 
                     {/* Section 1: Available Verification Checks */}
                     <div className="verification-section">
@@ -2062,12 +2396,35 @@ function App(): React.JSX.Element {
                                     <strong>Next Step Guidance:</strong> {applyResult.guidance}
                                   </div>
 
+                                  <div className="asc-sync-row text-small">
+                                    <span>Dependency State:</span>
+                                    <span
+                                      className={`sync-status-badge badge-${dependencySyncState?.status || 'unknown'}`}
+                                    >
+                                      {(dependencySyncState?.status || 'UNKNOWN')
+                                        .replace('_', ' ')
+                                        .toUpperCase()}
+                                    </span>
+                                    {candidateContext && (
+                                      <>
+                                        <span style={{ marginLeft: 8 }}>Outcome:</span>
+                                        <span
+                                          className={`cob-badge outcome-${candidateContext.outcome}`}
+                                        >
+                                          {candidateContext.outcome
+                                            .replace(/_/g, ' ')
+                                            .toUpperCase()}
+                                        </span>
+                                      </>
+                                    )}
+                                  </div>
+
                                   <div className="asc-actions-row">
                                     <button
                                       className="btn-primary"
                                       onClick={() => setActiveTab('verification')}
                                     >
-                                      🛡️ Run Candidate Verification ➔
+                                      🛡️ View Candidate Verification & Evidence ➔
                                     </button>
                                     <button
                                       className="btn-danger-outline"
