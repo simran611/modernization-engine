@@ -18,7 +18,10 @@ import type {
   ChangeExecutionResult,
   RollbackResult,
   CandidateVerificationContext,
-  DependencySyncState
+  DependencySyncState,
+  ModernizationRun,
+  ModernizationRunSummary,
+  EvidenceReportExport
 } from '../../preload/index.d'
 
 const TARGET_NODE_OPTIONS = [
@@ -47,7 +50,7 @@ function App(): React.JSX.Element {
   const [targetNodeVersion, setTargetNodeVersion] = useState<string>('20.0.0')
   const [isAnalyzingTarget, setIsAnalyzingTarget] = useState<boolean>(false)
   const [activeTab, setActiveTab] = useState<
-    'findings' | 'declared' | 'graph' | 'verification' | 'planning'
+    'findings' | 'declared' | 'graph' | 'verification' | 'planning' | 'audit'
   >('findings')
   const [severityFilter, setSeverityFilter] = useState<'all' | FindingSeverity>('all')
 
@@ -100,6 +103,16 @@ function App(): React.JSX.Element {
   const [isSyncingDeps, setIsSyncingDeps] = useState<boolean>(false)
   const [syncDepsOutput, setSyncDepsOutput] = useState<string | null>(null)
   const [showSyncOutput, setShowSyncOutput] = useState<boolean>(false)
+
+  // Milestone 7 Modernization Audit & Evidence State
+  const [historicalRuns, setHistoricalRuns] = useState<ModernizationRunSummary[]>([])
+  const [selectedRun, setSelectedRun] = useState<ModernizationRun | null>(null)
+  const [isLoadingHistoricalRun, setIsLoadingHistoricalRun] = useState<boolean>(false)
+  const [showReportModal, setShowReportModal] = useState<boolean>(false)
+  const [reportExport, setReportExport] = useState<EvidenceReportExport | null>(null)
+  const [reportFormat, setReportFormat] = useState<'markdown' | 'json'>('markdown')
+  const [isExportingReport, setIsExportingReport] = useState<boolean>(false)
+  const [reportCopied, setReportCopied] = useState<boolean>(false)
 
   useEffect(() => {
     let isMounted = true
@@ -155,6 +168,71 @@ function App(): React.JSX.Element {
       }
     } catch (err) {
       console.error('Failed to load suggested modernization targets:', err)
+    }
+  }
+
+  const loadHistoricalRuns = async (): Promise<void> => {
+    if (!window.api || typeof window.api.listModernizationRuns !== 'function') return
+    setIsLoadingHistoricalRun(true)
+    try {
+      const res = await window.api.listModernizationRuns()
+      if (res.success && res.data) {
+        setHistoricalRuns(res.data)
+        if (res.data.length > 0 && !selectedRun) {
+          await handleSelectHistoricalRun(res.data[0].runId)
+        }
+      }
+    } catch (err) {
+      console.error('Failed to load historical runs:', err)
+    } finally {
+      setIsLoadingHistoricalRun(false)
+    }
+  }
+
+  const handleSelectHistoricalRun = async (runId: string): Promise<void> => {
+    if (!window.api || typeof window.api.getModernizationRun !== 'function') return
+    setIsLoadingHistoricalRun(true)
+    try {
+      const res = await window.api.getModernizationRun(runId)
+      if (res.success && res.data) {
+        setSelectedRun(res.data)
+      }
+    } catch (err) {
+      console.error('Failed to load modernization run:', err)
+    } finally {
+      setIsLoadingHistoricalRun(false)
+    }
+  }
+
+  const handleOpenReportModal = async (
+    runId: string,
+    format: 'markdown' | 'json' = 'markdown'
+  ): Promise<void> => {
+    if (!window.api || typeof window.api.exportEvidenceReport !== 'function') return
+    setIsExportingReport(true)
+    setReportFormat(format)
+    setReportCopied(false)
+    try {
+      const res = await window.api.exportEvidenceReport(runId, format)
+      if (res.success && res.data) {
+        setReportExport(res.data)
+        setShowReportModal(true)
+      }
+    } catch (err) {
+      console.error('Failed to export evidence report:', err)
+    } finally {
+      setIsExportingReport(false)
+    }
+  }
+
+  const handleCopyReport = async (): Promise<void> => {
+    if (!reportExport) return
+    try {
+      await navigator.clipboard.writeText(reportExport.content)
+      setReportCopied(true)
+      setTimeout(() => setReportCopied(false), 2500)
+    } catch (err) {
+      console.error('Failed to copy report:', err)
     }
   }
 
@@ -392,6 +470,7 @@ function App(): React.JSX.Element {
           setSyncDepsOutput(null)
           loadVerificationData()
           loadModernizationTargets()
+          loadHistoricalRuns()
         }
       } else {
         setScanError(res.error || 'Failed to inspect project directory.')
@@ -419,6 +498,7 @@ function App(): React.JSX.Element {
         setProject(res.data.project)
         loadVerificationData()
         loadModernizationTargets()
+        loadHistoricalRuns()
       } else {
         setScanError(res.error || 'Failed to re-scan project directory.')
       }
@@ -697,6 +777,15 @@ function App(): React.JSX.Element {
                   >
                     Modernization Plan (
                     {suggestedTargets.length > 0 ? suggestedTargets.length : 'Plan'})
+                  </button>
+                  <button
+                    className={`tab-btn ${activeTab === 'audit' ? 'active' : ''}`}
+                    onClick={() => {
+                      setActiveTab('audit')
+                      loadHistoricalRuns()
+                    }}
+                  >
+                    Audit & Evidence ({historicalRuns.length})
                   </button>
                 </div>
 
@@ -2427,6 +2516,15 @@ function App(): React.JSX.Element {
                                       🛡️ View Candidate Verification & Evidence ➔
                                     </button>
                                     <button
+                                      className="btn-secondary"
+                                      onClick={() => {
+                                        setActiveTab('audit')
+                                        loadHistoricalRuns()
+                                      }}
+                                    >
+                                      📜 View Audit & Full Evidence Report
+                                    </button>
+                                    <button
                                       className="btn-danger-outline"
                                       disabled={isRollingBack}
                                       onClick={handleRollbackChangeSet}
@@ -2462,6 +2560,455 @@ function App(): React.JSX.Element {
                         </div>
                       </>
                     )}
+                  </div>
+                )}
+
+                {/* TAB 6: Modernization Evidence & Audit Trail */}
+                {activeTab === 'audit' && (
+                  <div className="tab-pane audit-pane">
+                    <div className="audit-header-box">
+                      <div>
+                        <h4 className="ahb-title">Modernization Audit Trail & Evidence</h4>
+                        <p className="ahb-desc">
+                          Persistent, immutable audit records linking targets, impact, changesets,
+                          approvals, applications, dependency states, baselines, verification, and
+                          final decisions.
+                        </p>
+                      </div>
+                      <div style={{ display: 'flex', gap: 8 }}>
+                        <button
+                          className="btn-secondary"
+                          onClick={loadHistoricalRuns}
+                          disabled={isLoadingHistoricalRun}
+                        >
+                          🔄 Refresh Runs
+                        </button>
+                        {selectedRun && (
+                          <button
+                            className="btn-primary"
+                            onClick={() => handleOpenReportModal(selectedRun.runId, 'markdown')}
+                            disabled={isExportingReport}
+                          >
+                            📄 Export Evidence Report
+                          </button>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="audit-layout">
+                      {/* Left Sidebar: Runs List */}
+                      <div className="audit-sidebar">
+                        <div className="audit-sidebar-title">
+                          Recorded Runs ({historicalRuns.length})
+                        </div>
+                        {historicalRuns.length === 0 ? (
+                          <div className="empty-sub">
+                            No modernization runs recorded for this project yet. Start a
+                            modernization run in the Modernization Plan tab.
+                          </div>
+                        ) : (
+                          historicalRuns.map((runSummary) => (
+                            <button
+                              key={runSummary.runId}
+                              className={`audit-run-card ${selectedRun?.runId === runSummary.runId ? 'active' : ''}`}
+                              onClick={() => handleSelectHistoricalRun(runSummary.runId)}
+                            >
+                              <div className="arc-top">
+                                <span className="arc-target">{runSummary.targetTitle}</span>
+                                <span className={`arc-status status-${runSummary.lifecycleStatus}`}>
+                                  {runSummary.lifecycleStatus.replace('_', ' ')}
+                                </span>
+                              </div>
+                              <div className="arc-date">
+                                {new Date(runSummary.createdAt).toLocaleString()}
+                              </div>
+                              <div className="arc-id">{runSummary.runId}</div>
+                              {runSummary.outcome && (
+                                <div
+                                  className={`cob-badge outcome-${runSummary.outcome}`}
+                                  style={{ alignSelf: 'flex-start', marginTop: 4 }}
+                                >
+                                  {runSummary.outcome.replace(/_/g, ' ').toUpperCase()}
+                                </div>
+                              )}
+                            </button>
+                          ))
+                        )}
+                      </div>
+
+                      {/* Right Main Area: Run Inspection */}
+                      <div className="audit-main">
+                        {isLoadingHistoricalRun ? (
+                          <div className="audit-run-details-card">
+                            <div className="loading-state">
+                              <span className="btn-spinner" /> Loading historical evidence...
+                            </div>
+                          </div>
+                        ) : !selectedRun ? (
+                          <div className="audit-run-details-card">
+                            <div className="empty-sub">
+                              Select a modernization run from the sidebar to inspect its full
+                              evidence chain.
+                            </div>
+                          </div>
+                        ) : (
+                          <div className="audit-run-details-card">
+                            {/* Run Header */}
+                            <div className="ard-header">
+                              <div className="ard-title-group">
+                                <span className="modal-badge-blue">MODERNIZATION RUN RECORD</span>
+                                <h3 className="ard-title">
+                                  {selectedRun.target.title} ({selectedRun.target.targetVersion})
+                                </h3>
+                                <div className="ard-meta-row">
+                                  <span>
+                                    <strong>Run ID:</strong> <code>{selectedRun.runId}</code>
+                                  </span>
+                                  <span>
+                                    <strong>Project:</strong> {selectedRun.projectName}
+                                  </span>
+                                  <span>
+                                    <strong>Created:</strong>{' '}
+                                    {new Date(selectedRun.createdAt).toLocaleString()}
+                                  </span>
+                                </div>
+                              </div>
+                              <div className="ard-actions">
+                                <span
+                                  className={`arc-status status-${selectedRun.lifecycleStatus}`}
+                                  style={{ fontSize: 12, padding: '4px 10px' }}
+                                >
+                                  {selectedRun.lifecycleStatus.replace('_', ' ').toUpperCase()}
+                                </span>
+                              </div>
+                            </div>
+
+                            {/* Cryptographic Integrity Status */}
+                            {selectedRun.integrity && (
+                              <div className={`integrity-banner ${selectedRun.integrity.status}`}>
+                                {selectedRun.integrity.status === 'valid' ? (
+                                  <>
+                                    <span>🛡️</span>
+                                    <span>
+                                      <strong>Integrity Verified:</strong> Content checksum matches
+                                      recorded signature (
+                                      <code>{selectedRun.integrity.hash.slice(0, 16)}...</code>).
+                                    </span>
+                                  </>
+                                ) : (
+                                  <>
+                                    <span>⚠️</span>
+                                    <span>
+                                      <strong>Integrity Notice:</strong>{' '}
+                                      {selectedRun.integrity.warnings.join(' ')}
+                                    </span>
+                                  </>
+                                )}
+                              </div>
+                            )}
+
+                            {/* Divergence Notice */}
+                            {selectedRun.applicationState.divergedFromDisk && (
+                              <div className="divergence-banner">
+                                <strong>⚠️ Historical Notice:</strong> The project filesystem on
+                                disk has diverged since this run completed. This report presents
+                                historical evidence observed during execution without modifying your
+                                files.
+                              </div>
+                            )}
+
+                            {/* 10-Stage Evidence Chain Timeline */}
+                            <div className="evidence-chain-timeline">
+                              {[
+                                { key: 'target', label: '1. Target' },
+                                { key: 'impact', label: '2. Impact' },
+                                { key: 'changeset', label: '3. ChangeSet' },
+                                { key: 'approved', label: '4. Approved' },
+                                { key: 'applied', label: '5. Applied' },
+                                { key: 'depsync', label: '6. Dep Sync' },
+                                { key: 'baseline', label: '7. Baseline' },
+                                { key: 'verified', label: '8. Verified' },
+                                { key: 'comparison', label: '9. Compared' },
+                                { key: 'outcome', label: '10. Outcome' }
+                              ].map((step, idx, arr) => {
+                                const isCompleted =
+                                  (step.key === 'target' && Boolean(selectedRun.target)) ||
+                                  (step.key === 'impact' && Boolean(selectedRun.impactAnalysis)) ||
+                                  (step.key === 'changeset' && Boolean(selectedRun.changeSet)) ||
+                                  (step.key === 'approved' && selectedRun.approvalState.approved) ||
+                                  (step.key === 'applied' &&
+                                    selectedRun.applicationState.applied) ||
+                                  (step.key === 'depsync' &&
+                                    Boolean(selectedRun.dependencySyncState)) ||
+                                  (step.key === 'baseline' &&
+                                    selectedRun.baselineReferences.length > 0) ||
+                                  (step.key === 'verified' &&
+                                    Boolean(selectedRun.candidateVerification)) ||
+                                  (step.key === 'comparison' &&
+                                    Boolean(selectedRun.comparisonResult)) ||
+                                  (step.key === 'outcome' && Boolean(selectedRun.finalOutcome))
+
+                                return (
+                                  <div
+                                    key={step.key}
+                                    style={{ display: 'flex', alignItems: 'center', gap: 6 }}
+                                  >
+                                    <div className={`ect-node ${isCompleted ? 'completed' : ''}`}>
+                                      {isCompleted ? '✓ ' : ''}
+                                      {step.label}
+                                    </div>
+                                    {idx < arr.length - 1 && <span className="ect-arrow">→</span>}
+                                  </div>
+                                )
+                              })}
+                            </div>
+
+                            {/* Subsections */}
+                            <div className="ard-subsections">
+                              {/* 1. Final Outcome & Engine Conclusion */}
+                              <div className="ard-section-box">
+                                <h5 className="asb-title">Final Decision & Conclusion</h5>
+                                {selectedRun.finalOutcome ? (
+                                  <div
+                                    className={`candidate-outcome-banner outcome-${selectedRun.finalOutcome.outcome}`}
+                                  >
+                                    <div className="cob-top">
+                                      <span className="cob-icon">
+                                        {selectedRun.finalOutcome.outcome ===
+                                        'no_regression_detected'
+                                          ? '🛡️'
+                                          : selectedRun.finalOutcome.outcome === 'rolled_back'
+                                            ? '↺'
+                                            : '⚠️'}
+                                      </span>
+                                      <div className="cob-title">
+                                        {selectedRun.finalOutcome.outcome
+                                          .replace(/_/g, ' ')
+                                          .toUpperCase()}
+                                      </div>
+                                    </div>
+                                    <div className="cob-reason">
+                                      {selectedRun.finalOutcome.reason}
+                                    </div>
+                                  </div>
+                                ) : (
+                                  <div className="empty-sub">
+                                    Modernization run is currently at lifecycle stage:{' '}
+                                    <strong>{selectedRun.lifecycleStatus}</strong>.
+                                  </div>
+                                )}
+                              </div>
+
+                              {/* 2. What Changed (ChangeSet & Application) */}
+                              {selectedRun.changeSet && (
+                                <div className="ard-section-box">
+                                  <h5 className="asb-title">What Changed (ChangeSet Details)</h5>
+                                  <div style={{ fontSize: 12, color: 'var(--text-dim)' }}>
+                                    ChangeSet ID: <code>{selectedRun.changeSet.id}</code> •
+                                    Approved: {selectedRun.approvalState.approved ? 'Yes' : 'No'} •
+                                    Applied: {selectedRun.applicationState.applied ? 'Yes' : 'No'}
+                                    {selectedRun.applicationState.recoveryId && (
+                                      <span>
+                                        {' '}
+                                        • Recovery Record:{' '}
+                                        <code>{selectedRun.applicationState.recoveryId}</code>
+                                      </span>
+                                    )}
+                                  </div>
+
+                                  <table className="events-table" style={{ marginTop: 8 }}>
+                                    <thead>
+                                      <tr>
+                                        <th>File</th>
+                                        <th>Operation</th>
+                                        <th>Pre-Change SHA-256</th>
+                                        <th>Post-Change SHA-256</th>
+                                        <th>Risk</th>
+                                      </tr>
+                                    </thead>
+                                    <tbody>
+                                      {selectedRun.changeSet.changes.map((ch) => (
+                                        <tr key={ch.id}>
+                                          <td>
+                                            <code>{ch.filePath}</code>
+                                          </td>
+                                          <td>{ch.operation}</td>
+                                          <td>
+                                            <code>{ch.originalContentHash.slice(0, 12)}...</code>
+                                          </td>
+                                          <td>
+                                            <code>{ch.resultingContentHash.slice(0, 12)}...</code>
+                                          </td>
+                                          <td>
+                                            <span
+                                              className={`risk-badge risk-${ch.risk.toLowerCase()}`}
+                                            >
+                                              {ch.risk}
+                                            </span>
+                                          </td>
+                                        </tr>
+                                      ))}
+                                    </tbody>
+                                  </table>
+
+                                  {selectedRun.rollbackInfo && (
+                                    <div
+                                      className="alert-box alert-success"
+                                      style={{ marginTop: 10 }}
+                                    >
+                                      <span className="alert-icon">↺</span>
+                                      <div className="alert-body">
+                                        <strong>Rollback Record:</strong> Restored{' '}
+                                        {selectedRun.rollbackInfo.restoredFiles.join(', ')} at{' '}
+                                        {new Date(
+                                          selectedRun.rollbackInfo.rolledBackAt
+                                        ).toLocaleTimeString()}
+                                        .
+                                      </div>
+                                    </div>
+                                  )}
+                                </div>
+                              )}
+
+                              {/* 3. Dependency Synchronization State */}
+                              {selectedRun.dependencySyncState && (
+                                <div className="ard-section-box">
+                                  <h5 className="asb-title">Dependency Synchronization State</h5>
+                                  <div
+                                    style={{
+                                      display: 'flex',
+                                      alignItems: 'center',
+                                      gap: 10,
+                                      fontSize: 13
+                                    }}
+                                  >
+                                    <span>
+                                      Package Manager:{' '}
+                                      <strong>
+                                        {selectedRun.dependencySyncState.packageManager}
+                                      </strong>
+                                    </span>
+                                    <span
+                                      className={`sync-status-badge badge-${selectedRun.dependencySyncState.status}`}
+                                    >
+                                      {selectedRun.dependencySyncState.status
+                                        .replace('_', ' ')
+                                        .toUpperCase()}
+                                    </span>
+                                  </div>
+                                  <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
+                                    {selectedRun.dependencySyncState.details}
+                                  </div>
+                                </div>
+                              )}
+
+                              {/* 4. Verification Checks & Comparisons */}
+                              {selectedRun.candidateVerification && (
+                                <div className="ard-section-box">
+                                  <h5 className="asb-title">Verification Checks Executed</h5>
+                                  <table className="events-table">
+                                    <thead>
+                                      <tr>
+                                        <th>Check</th>
+                                        <th>Baseline Status</th>
+                                        <th>Candidate Status</th>
+                                        <th>Exit Code Diff</th>
+                                        <th>Outcome</th>
+                                      </tr>
+                                    </thead>
+                                    <tbody>
+                                      {selectedRun.candidateVerification.checksExecuted.map(
+                                        (ce) => (
+                                          <tr key={ce.check.id}>
+                                            <td>
+                                              <strong>{ce.check.name}</strong>
+                                            </td>
+                                            <td>
+                                              {ce.baseline
+                                                ? ce.baseline.status.toUpperCase()
+                                                : 'NONE'}
+                                            </td>
+                                            <td>
+                                              {ce.candidateRun
+                                                ? ce.candidateRun.status.toUpperCase()
+                                                : 'NONE'}
+                                            </td>
+                                            <td>
+                                              {ce.comparison
+                                                ? `B:${ce.comparison.exitCodeDiff.baseline ?? 'none'} → C:${ce.comparison.exitCodeDiff.candidate ?? 'none'}`
+                                                : 'N/A'}
+                                            </td>
+                                            <td>
+                                              <span className={`comp-status comp-${ce.outcome}`}>
+                                                {ce.outcome.replace('_', ' ').toUpperCase()}
+                                              </span>
+                                            </td>
+                                          </tr>
+                                        )
+                                      )}
+                                    </tbody>
+                                  </table>
+                                </div>
+                              )}
+
+                              {/* 5. Immutable Event Log */}
+                              <div className="ard-section-box">
+                                <h5 className="asb-title">
+                                  Immutable Lifecycle Event Log ({selectedRun.events.length})
+                                </h5>
+                                <table className="events-table">
+                                  <thead>
+                                    <tr>
+                                      <th>Timestamp</th>
+                                      <th>Stage</th>
+                                      <th>Event Type</th>
+                                      <th>Source</th>
+                                    </tr>
+                                  </thead>
+                                  <tbody>
+                                    {selectedRun.events.map((evt) => (
+                                      <tr key={evt.id}>
+                                        <td style={{ fontSize: 11, color: 'var(--text-dim)' }}>
+                                          {new Date(evt.timestamp).toLocaleTimeString()}
+                                        </td>
+                                        <td>{evt.stage}</td>
+                                        <td>
+                                          <span className="event-type-badge">{evt.type}</span>
+                                        </td>
+                                        <td style={{ fontSize: 11, color: 'var(--text-dim)' }}>
+                                          {evt.source}
+                                        </td>
+                                      </tr>
+                                    ))}
+                                  </tbody>
+                                </table>
+                              </div>
+
+                              {/* 6. Explicit Limitations */}
+                              {selectedRun.limitations.length > 0 && (
+                                <div className="ard-section-box">
+                                  <h5 className="asb-title">Explicit Technical Limitations</h5>
+                                  <ul
+                                    style={{
+                                      margin: 0,
+                                      paddingLeft: 20,
+                                      fontSize: 12,
+                                      color: 'var(--text-muted)'
+                                    }}
+                                  >
+                                    {selectedRun.limitations.map((lim, idx) => (
+                                      <li key={idx} style={{ marginBottom: 4 }}>
+                                        {lim}
+                                      </li>
+                                    ))}
+                                  </ul>
+                                </div>
+                              )}
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    </div>
                   </div>
                 )}
               </div>
@@ -2756,6 +3303,63 @@ function App(): React.JSX.Element {
             </div>
           )
         })()}
+
+      {/* Milestone 7: Evidence Report Modal */}
+      {showReportModal && reportExport && (
+        <div className="modal-backdrop">
+          <div className="report-export-modal">
+            <div className="rem-header">
+              <div className="modal-title-group">
+                <span className="modal-badge-blue">MODERNIZATION EVIDENCE REPORT</span>
+                <h3 className="modal-title" style={{ fontSize: 16 }}>
+                  Run ID: {reportExport.runId}
+                </h3>
+              </div>
+              <button className="modal-close-btn" onClick={() => setShowReportModal(false)}>
+                ✕
+              </button>
+            </div>
+
+            <div className="rem-tabs">
+              <button
+                className={`rem-tab-btn ${reportFormat === 'markdown' ? 'active' : ''}`}
+                onClick={() => {
+                  if (reportExport.runId) handleOpenReportModal(reportExport.runId, 'markdown')
+                }}
+              >
+                Markdown Document (.md)
+              </button>
+              <button
+                className={`rem-tab-btn ${reportFormat === 'json' ? 'active' : ''}`}
+                onClick={() => {
+                  if (reportExport.runId) handleOpenReportModal(reportExport.runId, 'json')
+                }}
+              >
+                Raw Audit Record (.json)
+              </button>
+            </div>
+
+            <div className="rem-body">
+              <pre className="rem-pre">{reportExport.content}</pre>
+            </div>
+
+            <div className="rem-footer">
+              <span className="output-hash-label">
+                Format: <code>{reportExport.format.toUpperCase()}</code> • Generated:{' '}
+                {new Date(reportExport.timestamp).toLocaleTimeString()}
+              </span>
+              <div style={{ display: 'flex', gap: 8 }}>
+                <button className="btn-primary" onClick={handleCopyReport}>
+                  {reportCopied ? '✓ Copied to Clipboard!' : '📋 Copy Report'}
+                </button>
+                <button className="btn-secondary" onClick={() => setShowReportModal(false)}>
+                  Close
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Output Inspection Modal */}
       {viewingOutputRecord && (

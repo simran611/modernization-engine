@@ -502,6 +502,16 @@ export interface ModernizationEngineAPI {
     request: CandidateVerificationRequest
   ) => Promise<IPCResponse<CandidateVerificationContext>>
   syncDependencies: (request: DependencySyncRequest) => Promise<IPCResponse<DependencySyncResult>>
+
+  // Milestone 7: Modernization Evidence & Audit Trail
+  createModernizationRun: (target: ModernizationTarget) => Promise<IPCResponse<ModernizationRun>>
+  getActiveModernizationRun: () => Promise<IPCResponse<ModernizationRun | null>>
+  getModernizationRun: (runId: string) => Promise<IPCResponse<ModernizationRun | null>>
+  listModernizationRuns: () => Promise<IPCResponse<ModernizationRunSummary[]>>
+  exportEvidenceReport: (
+    runId: string,
+    format: 'json' | 'markdown'
+  ) => Promise<IPCResponse<EvidenceReportExport>>
 }
 
 // --- Milestone 6: Candidate Verification & Evidence Contracts ---
@@ -586,6 +596,136 @@ export interface DependencySyncResult {
   output: string
   error?: string
   syncState?: DependencySyncState
+}
+
+// --- Milestone 7: Modernization Evidence & Audit Trail Contracts ---
+
+export type ModernizationRunLifecycleStatus =
+  | 'planning'
+  | 'review_required'
+  | 'approved'
+  | 'applying'
+  | 'applied'
+  | 'verification_ready'
+  | 'verifying'
+  | 'completed'
+  | 'blocked'
+  | 'failed'
+  | 'rolled_back'
+
+export type ModernizationEventType =
+  | 'target_selected'
+  | 'impact_analyzed'
+  | 'changeset_generated'
+  | 'changeset_reviewed'
+  | 'changeset_approved'
+  | 'changeset_applied'
+  | 'dependency_state_recorded'
+  | 'verification_started'
+  | 'verification_completed'
+  | 'comparison_completed'
+  | 'outcome_recorded'
+  | 'rollback_started'
+  | 'rollback_completed'
+
+export interface ModernizationEvent {
+  id: string
+  runId: string
+  timestamp: number
+  type: ModernizationEventType
+  stage: string
+  metadata: Record<string, unknown>
+  source: string
+}
+
+export interface RunIntegrityStatus {
+  status: 'valid' | 'warning' | 'tampered'
+  hash: string
+  warnings: string[]
+}
+
+export interface ModernizationRunApprovalState {
+  required: boolean
+  approved: boolean
+  approvedAt?: number
+}
+
+export interface ModernizationRunApplicationState {
+  applied: boolean
+  appliedAt?: number
+  modifiedFiles: string[]
+  recoveryId?: string
+  backupHashes?: Record<string, string>
+  divergedFromDisk?: boolean
+  divergenceNotes?: string[]
+}
+
+export interface BaselineCheckReference {
+  checkId: string
+  checkName: string
+  baselineId: string
+  status: VerificationStatus
+  exitCode: number | null
+  durationMs: number
+  outputHash: string
+}
+
+export interface ModernizationRunFinalOutcome {
+  outcome: CandidateVerificationOutcome | 'rolled_back' | 'in_progress'
+  reason: string
+  timestamp: number
+}
+
+export interface ModernizationRunRollbackInfo {
+  rolledBackAt: number
+  restoredFiles: string[]
+  reason: string
+  success: boolean
+}
+
+export interface ModernizationRun {
+  runId: string
+  projectId: string
+  projectName: string
+  projectPath: string
+  createdAt: number
+  updatedAt: number
+  lifecycleStatus: ModernizationRunLifecycleStatus
+  target: ModernizationTarget
+  impactAnalysis?: ImpactAnalysisSummary
+  changeSet?: ChangeSet
+  approvalState: ModernizationRunApprovalState
+  applicationState: ModernizationRunApplicationState
+  dependencySyncState?: DependencySyncState
+  baselineReferences: BaselineCheckReference[]
+  candidateVerification?: CandidateVerificationContext
+  comparisonResult?: Record<string, ComparisonResult>
+  evidence: CandidateEvidenceItem[]
+  finalOutcome?: ModernizationRunFinalOutcome
+  limitations: string[]
+  events: ModernizationEvent[]
+  rollbackInfo?: ModernizationRunRollbackInfo
+  integrity?: RunIntegrityStatus
+}
+
+export interface ModernizationRunSummary {
+  runId: string
+  projectId: string
+  projectName: string
+  targetTitle: string
+  targetType: ModernizationTargetType
+  lifecycleStatus: ModernizationRunLifecycleStatus
+  outcome?: string
+  createdAt: number
+  updatedAt: number
+  hasRollback: boolean
+}
+
+export interface EvidenceReportExport {
+  runId: string
+  format: 'json' | 'markdown'
+  content: string
+  timestamp: number
 }
 
 declare global {

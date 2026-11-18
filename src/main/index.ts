@@ -22,6 +22,18 @@ import {
 } from './services/changeExecutor'
 import { detectDependencySyncState, executeDependencySync } from './services/dependencySyncDetector'
 import { verifyCandidateChangeSet } from './services/candidateVerifier'
+import {
+  createModernizationRun,
+  getActiveRun,
+  getModernizationRun,
+  listModernizationRuns,
+  exportEvidenceReport,
+  recordChangeSetGenerated,
+  recordChangeSetApplied,
+  recordCandidateVerification,
+  recordRollback,
+  recordDependencySyncState
+} from './services/modernizationRunManager'
 import type {
   Baseline,
   CandidateRun,
@@ -709,6 +721,13 @@ function registerIpcHandlers(): void {
 
       storeChangeSet(changeSet)
 
+      // Milestone 7: Link ChangeSet to active or new ModernizationRun
+      let activeRun = getActiveRun(currentSelectedProjectRoot)
+      if (!activeRun || activeRun.target.id !== sanitizedTarget.id) {
+        activeRun = await createModernizationRun(currentSelectedProjectRoot, sanitizedTarget)
+      }
+      await recordChangeSetGenerated(currentSelectedProjectRoot, activeRun.runId, changeSet)
+
       return {
         success: true,
         data: changeSet,
@@ -768,6 +787,12 @@ function registerIpcHandlers(): void {
 
       try {
         const result = await applyChangeSet(currentSelectedProjectRoot, changeSetId, userApproved)
+        if (result.success) {
+          const activeRun = getActiveRun(currentSelectedProjectRoot)
+          if (activeRun) {
+            await recordChangeSetApplied(currentSelectedProjectRoot, activeRun.runId, result)
+          }
+        }
         return {
           success: result.success,
           data: result,
@@ -806,6 +831,10 @@ function registerIpcHandlers(): void {
 
     try {
       const result = await rollbackChangeSet(currentSelectedProjectRoot, changeSetId.trim())
+      const activeRun = getActiveRun(currentSelectedProjectRoot)
+      if (activeRun) {
+        await recordRollback(currentSelectedProjectRoot, activeRun.runId, result)
+      }
       return {
         success: result.success,
         data: result,
@@ -864,6 +893,11 @@ function registerIpcHandlers(): void {
         summary.packageManager
       )
 
+      const activeRun = getActiveRun(currentSelectedProjectRoot)
+      if (activeRun) {
+        await recordDependencySyncState(currentSelectedProjectRoot, activeRun.runId, syncState)
+      }
+
       return {
         success: true,
         data: syncState,
@@ -917,6 +951,11 @@ function registerIpcHandlers(): void {
         Array.isArray(req.checkIds) ? req.checkIds : undefined,
         { packageManager: summary.packageManager }
       )
+
+      const activeRun = getActiveRun(currentSelectedProjectRoot)
+      if (activeRun) {
+        await recordCandidateVerification(currentSelectedProjectRoot, activeRun.runId, context)
+      }
 
       return {
         success: true,
@@ -983,6 +1022,188 @@ function registerIpcHandlers(): void {
       }
     } catch (err) {
       console.error('Dependency sync error:', err)
+      return {
+        success: false,
+        error: err instanceof Error ? err.message : String(err),
+        timestamp: Date.now()
+      }
+    }
+  })
+
+  // Milestone 7: Create Modernization Run
+  ipcMain.handle('app:create-modernization-run', async (event, target?: unknown) => {
+    validateIpcSender(event)
+    if (!currentSelectedProjectRoot) {
+      return {
+        success: false,
+        error: 'No project is currently selected',
+        timestamp: Date.now()
+      }
+    }
+
+    if (!target || typeof target !== 'object') {
+      return {
+        success: false,
+        error: 'Invalid modernization target payload.',
+        timestamp: Date.now()
+      }
+    }
+
+    const modTarget = target as Partial<ModernizationTarget>
+    if (!modTarget.id || !modTarget.type || !modTarget.targetVersion) {
+      return {
+        success: false,
+        error: 'Malformed target: id, type, and targetVersion are required.',
+        timestamp: Date.now()
+      }
+    }
+
+    const sanitizedTarget: ModernizationTarget = {
+      id: String(modTarget.id).trim(),
+      type: modTarget.type,
+      title: String(modTarget.title || modTarget.id).trim(),
+      description: String(modTarget.description || '').trim(),
+      packageName: modTarget.packageName ? String(modTarget.packageName).trim() : undefined,
+      currentVersion: String(modTarget.currentVersion || 'latest').trim(),
+      targetVersion: String(modTarget.targetVersion).trim(),
+      replacementPackage: modTarget.replacementPackage
+        ? String(modTarget.replacementPackage).trim()
+        : undefined
+    }
+
+    try {
+      const run = await createModernizationRun(currentSelectedProjectRoot, sanitizedTarget)
+      return {
+        success: true,
+        data: run,
+        timestamp: Date.now()
+      }
+    } catch (err) {
+      console.error('Create modernization run error:', err)
+      return {
+        success: false,
+        error: err instanceof Error ? err.message : String(err),
+        timestamp: Date.now()
+      }
+    }
+  })
+
+  // Milestone 7: Get active Modernization Run
+  ipcMain.handle('app:get-active-modernization-run', async (event) => {
+    validateIpcSender(event)
+    if (!currentSelectedProjectRoot) {
+      return {
+        success: false,
+        error: 'No project is currently selected',
+        timestamp: Date.now()
+      }
+    }
+
+    return {
+      success: true,
+      data: getActiveRun(currentSelectedProjectRoot),
+      timestamp: Date.now()
+    }
+  })
+
+  // Milestone 7: Get Modernization Run by runId (Read-Only)
+  ipcMain.handle('app:get-modernization-run', async (event, runId?: unknown) => {
+    validateIpcSender(event)
+    if (!currentSelectedProjectRoot) {
+      return {
+        success: false,
+        error: 'No project is currently selected',
+        timestamp: Date.now()
+      }
+    }
+
+    if (typeof runId !== 'string' || !runId.trim()) {
+      return {
+        success: false,
+        error: 'Invalid runId provided: must be a non-empty string.',
+        timestamp: Date.now()
+      }
+    }
+
+    try {
+      const run = await getModernizationRun(currentSelectedProjectRoot, runId.trim())
+      return {
+        success: true,
+        data: run,
+        timestamp: Date.now()
+      }
+    } catch (err) {
+      console.error('Get modernization run error:', err)
+      return {
+        success: false,
+        error: err instanceof Error ? err.message : String(err),
+        timestamp: Date.now()
+      }
+    }
+  })
+
+  // Milestone 7: List all Modernization Runs for active project
+  ipcMain.handle('app:list-modernization-runs', async (event) => {
+    validateIpcSender(event)
+    if (!currentSelectedProjectRoot) {
+      return {
+        success: false,
+        error: 'No project is currently selected',
+        timestamp: Date.now()
+      }
+    }
+
+    try {
+      const runs = await listModernizationRuns(currentSelectedProjectRoot)
+      return {
+        success: true,
+        data: runs,
+        timestamp: Date.now()
+      }
+    } catch (err) {
+      console.error('List modernization runs error:', err)
+      return {
+        success: false,
+        error: err instanceof Error ? err.message : String(err),
+        timestamp: Date.now()
+      }
+    }
+  })
+
+  // Milestone 7: Export complete Modernization Evidence Report (Read-Only)
+  ipcMain.handle('app:export-evidence-report', async (event, runId?: unknown, format?: unknown) => {
+    validateIpcSender(event)
+    if (!currentSelectedProjectRoot) {
+      return {
+        success: false,
+        error: 'No project is currently selected',
+        timestamp: Date.now()
+      }
+    }
+
+    if (typeof runId !== 'string' || !runId.trim()) {
+      return {
+        success: false,
+        error: 'Invalid runId provided: must be a non-empty string.',
+        timestamp: Date.now()
+      }
+    }
+
+    const exportFormat = format === 'json' ? 'json' : 'markdown'
+
+    try {
+      const report = await exportEvidenceReport(
+        currentSelectedProjectRoot,
+        runId.trim(),
+        exportFormat
+      )
+      return {
+        success: true,
+        data: report,
+        timestamp: Date.now()
+      }
+    } catch (err) {
+      console.error('Export evidence report error:', err)
       return {
         success: false,
         error: err instanceof Error ? err.message : String(err),

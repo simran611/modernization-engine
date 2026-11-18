@@ -26,7 +26,13 @@ const api: ModernizationEngineAPI = Object.freeze({
     ipcRenderer.invoke('app:get-dependency-sync-state', changeSetId),
   runCandidateVerification: (request) =>
     ipcRenderer.invoke('app:run-candidate-verification', request),
-  syncDependencies: (request) => ipcRenderer.invoke('app:sync-dependencies', request)
+  syncDependencies: (request) => ipcRenderer.invoke('app:sync-dependencies', request),
+  createModernizationRun: (target) => ipcRenderer.invoke('app:create-modernization-run', target),
+  getActiveModernizationRun: () => ipcRenderer.invoke('app:get-active-modernization-run'),
+  getModernizationRun: (runId) => ipcRenderer.invoke('app:get-modernization-run', runId),
+  listModernizationRuns: () => ipcRenderer.invoke('app:list-modernization-runs'),
+  exportEvidenceReport: (runId, format) =>
+    ipcRenderer.invoke('app:export-evidence-report', runId, format)
 })
 
 // Enforce context isolation
