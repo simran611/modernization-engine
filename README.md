@@ -1,5 +1,7 @@
 # Modernization Engine
 
+[![CI](https://github.com/simran611/modernization-engine/actions/workflows/ci.yml/badge.svg)](https://github.com/simran611/modernization-engine/actions/workflows/ci.yml)
+
 A **local-first desktop application** for analyzing, planning, executing, and verifying software modernization and dependency upgrades—without autonomous code rewrites or silent command execution.
 
 Built with **Electron**, **React 19**, and **TypeScript**, the engine treats codebase modernization as a deterministic, auditable engineering workflow: **Inspect → Analyze → Plan → Approve → Apply → Verify → Rollback**.
@@ -23,6 +25,7 @@ Upgrading runtimes (e.g., Node.js LTS) or core dependencies often breaks transit
 - **Controlled Change Execution:** Human-approved `ChangeSet` proposals with unified diffs, pre-execution SHA-256 stale-file verification, atomic writes, and isolated recovery records for safe rollback.
 - **Baseline & Behavioral Verification:** Captures immutable baseline outputs and compares candidate runs (`PASS`/`FAIL` regressions and normalized output diffs) with an explicit audit trail.
 - **Evidence & Audit Trail:** Links modernization targets, risks, applied diffs, and verification outcomes into a reproducible record stored outside the target repository.
+- **Evidence-Grounded Advisory Assistant:** Explains impact, findings, prioritization, and verification outcomes using only deterministic engine evidence—with secret redaction, prompt-injection delimiter neutralization, citation grounding checks, prohibited safety-claim detection, and timeout fallback. Defaults to a local deterministic provider (no external API keys required; never mutates files or approves changes).
 
 ---
 
@@ -48,7 +51,7 @@ flowchart LR
 
 - **Desktop:** Electron, electron-vite, electron-builder
 - **Frontend:** React 19, TypeScript, Vite 8
-- **Testing & Quality:** Node.js native test runner (`node --test`), ESLint, Prettier
+- **Testing & Quality:** Node.js native test runner (`node --test`, **121** tests across 29 suites), ESLint, Prettier, GitHub Actions CI
 - **Target Platforms:** Windows, macOS, Linux
 
 ---
@@ -87,3 +90,4 @@ test/           # Automated unit & integration tests across core services
 
 - Empirical checks (`typecheck`, `test`, `build`) confirm observed behavior on tested paths and do **not** guarantee mathematical equivalence across untested runtime branches.
 - Complex multi-file AST refactors are intentionally out of scope for automatic writes and flagged for manual review.
+- The built-in advisory assistant ships with a local deterministic rules provider by default; no external LLM is bundled or required.

@@ -512,6 +512,10 @@ export interface ModernizationEngineAPI {
     runId: string,
     format: 'json' | 'markdown'
   ) => Promise<IPCResponse<EvidenceReportExport>>
+
+  // Milestone 8: Evidence-Grounded Modernization Assistance
+  requestAIAssistance: (request: AIRequest) => Promise<IPCResponse<AIRecommendation>>
+  getAIAssistanceStatus: () => Promise<IPCResponse<AIAssistanceStatus>>
 }
 
 // --- Milestone 6: Candidate Verification & Evidence Contracts ---
@@ -726,6 +730,95 @@ export interface EvidenceReportExport {
   format: 'json' | 'markdown'
   content: string
   timestamp: number
+}
+
+// --- Milestone 8: Evidence-Grounded Modernization Assistance Contracts ---
+
+export type AIRecommendationType =
+  'explanation' | 'prioritization' | 'recommendation' | 'summary' | 'verification_explanation'
+
+export interface AIClaim {
+  text: string
+  evidenceIds: string[]
+  supported: boolean
+  reason?: string
+}
+
+export interface AIValidationSummary {
+  valid: boolean
+  unsupportedClaimsCount: number
+  missingEvidenceIds: string[]
+  sanitized: boolean
+  disclaimer: string
+}
+
+export interface AIRecommendation {
+  id: string
+  type: AIRecommendationType
+  title: string
+  summary: string
+  claims: AIClaim[]
+  recommendation?: string
+  confidence: 'high' | 'medium' | 'low'
+  evidenceIds: string[]
+  limitations: string[]
+  generatedAt: string
+  provider: string
+  model: string
+  validation: AIValidationSummary
+}
+
+export type AIContextType =
+  | 'target_impact'
+  | 'compatibility_finding'
+  | 'verification_outcome'
+  | 'audit_run_summary'
+  | 'target_prioritization'
+
+export interface AIContextItem {
+  id: string
+  category: 'finding' | 'impact' | 'check' | 'sync' | 'evidence' | 'limitation' | 'run'
+  title: string
+  description: string
+  severity?: string
+  confidence?: string
+  source: string
+  details?: Record<string, unknown>
+}
+
+export interface AIContext {
+  contextType: AIContextType
+  projectId: string
+  projectName: string
+  targetNodeVersion?: string
+  target?: ModernizationTarget
+  findingId?: string
+  changeSetId?: string
+  runId?: string
+  evidenceItems: AIContextItem[]
+  limitations: string[]
+  deterministicOutcome?: string
+  systemPrompt: string
+  untrustedProjectData: string
+  sanitizedAt: number
+}
+
+export interface AIRequest {
+  contextType: AIContextType
+  targetId?: string
+  findingId?: string
+  changeSetId?: string
+  runId?: string
+  checkId?: string
+  userQuestion?: string
+}
+
+export interface AIAssistanceStatus {
+  available: boolean
+  provider: string
+  model: string
+  isDeterministicMock: boolean
+  description: string
 }
 
 declare global {

@@ -32,7 +32,9 @@ const api: ModernizationEngineAPI = Object.freeze({
   getModernizationRun: (runId) => ipcRenderer.invoke('app:get-modernization-run', runId),
   listModernizationRuns: () => ipcRenderer.invoke('app:list-modernization-runs'),
   exportEvidenceReport: (runId, format) =>
-    ipcRenderer.invoke('app:export-evidence-report', runId, format)
+    ipcRenderer.invoke('app:export-evidence-report', runId, format),
+  requestAIAssistance: (request) => ipcRenderer.invoke('app:request-ai-assistance', request),
+  getAIAssistanceStatus: () => ipcRenderer.invoke('app:get-ai-assistance-status')
 })
 
 // Enforce context isolation

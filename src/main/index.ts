@@ -34,13 +34,16 @@ import {
   recordRollback,
   recordDependencySyncState
 } from './services/modernizationRunManager'
+import { buildAIContext } from './services/aiContextBuilder'
+import { executeAIAssistance, getAIAssistanceStatus } from './services/aiProvider'
 import type {
   Baseline,
   CandidateRun,
   VerificationRunRequest,
   ModernizationTarget,
   CandidateVerificationRequest,
-  DependencySyncRequest
+  DependencySyncRequest,
+  AIRequest
 } from '../preload/index.d'
 
 // Explicitly allowed external destinations (HTTPS only)
@@ -1204,6 +1207,125 @@ function registerIpcHandlers(): void {
       }
     } catch (err) {
       console.error('Export evidence report error:', err)
+      return {
+        success: false,
+        error: err instanceof Error ? err.message : String(err),
+        timestamp: Date.now()
+      }
+    }
+  })
+
+  // Milestone 8: AI Assistance Status
+  ipcMain.handle('app:get-ai-assistance-status', async (event) => {
+    validateIpcSender(event)
+    return {
+      success: true,
+      data: getAIAssistanceStatus(),
+      timestamp: Date.now()
+    }
+  })
+
+  // Milestone 8: Request Evidence-Grounded AI Assistance
+  ipcMain.handle('app:request-ai-assistance', async (event, requestPayload?: unknown) => {
+    validateIpcSender(event)
+    if (!currentSelectedProjectRoot) {
+      return {
+        success: false,
+        error: 'No project is currently selected',
+        timestamp: Date.now()
+      }
+    }
+
+    if (!requestPayload || typeof requestPayload !== 'object') {
+      return {
+        success: false,
+        error: 'Invalid AI assistance request payload.',
+        timestamp: Date.now()
+      }
+    }
+
+    const req = requestPayload as Partial<AIRequest>
+    const contextType = req.contextType || 'target_impact'
+
+    try {
+      const summary = await inspectProject(currentSelectedProjectRoot)
+      const checks = await detectVerificationChecks(currentSelectedProjectRoot)
+      const inventory = summary.compatibilityReport?.inventory
+
+      let target: ModernizationTarget | undefined
+      let allTargets: ModernizationTarget[] = []
+      let impactAnalysis: import('../preload/index.d').ImpactAnalysisSummary | undefined
+      const findings = summary.compatibilityReport?.findings || []
+
+      if (inventory) {
+        allTargets = getSuggestedModernizationTargets(summary, inventory)
+      }
+
+      if (req.targetId) {
+        target = allTargets.find((t) => t.id === req.targetId)
+      } else if (allTargets.length > 0) {
+        target = allTargets[0]
+      }
+
+      if (target && inventory) {
+        try {
+          const impactRes = analyzeModernizationImpact(inventory, summary, target, checks)
+          impactAnalysis = impactRes.impact
+        } catch {
+          // Impact analysis failure handled gracefully
+        }
+      }
+
+      // Check for active or specified run
+      let run: import('../preload/index.d').ModernizationRun | null = null
+      if (req.runId) {
+        run = await getModernizationRun(currentSelectedProjectRoot, req.runId)
+      } else {
+        run = getActiveRun(currentSelectedProjectRoot)
+      }
+
+      // Check dependency sync state if changeset exists
+      let dependencySyncState = run?.dependencySyncState
+      const activeCS = getLatestActiveChangeSet()
+      if (!dependencySyncState && activeCS) {
+        try {
+          dependencySyncState = await detectDependencySyncState(
+            currentSelectedProjectRoot,
+            activeCS.target,
+            summary.packageManager
+          )
+        } catch {
+          // Ignore sync check error
+        }
+      }
+
+      // Build safe AI Context
+      const aiContext = buildAIContext({
+        contextType,
+        projectPath: currentSelectedProjectRoot,
+        projectSummary: summary,
+        targetNodeVersion: summary.compatibilityReport?.targetNodeVersion,
+        target,
+        allTargets,
+        findingId: req.findingId,
+        findings,
+        impactAnalysis,
+        dependencySyncState,
+        candidateVerification: run?.candidateVerification,
+        modernizationRun: run || undefined,
+        userQuestion: req.userQuestion
+      })
+
+      // Execute AI reasoning with bounded timeout and validation
+      const recommendation = await executeAIAssistance(aiContext)
+
+      return {
+        success: true,
+        data: recommendation,
+        timestamp: Date.now()
+      }
+    } catch (err) {
+      console.error('Request AI assistance error:', err)
       return {
         success: false,
         error: err instanceof Error ? err.message : String(err),

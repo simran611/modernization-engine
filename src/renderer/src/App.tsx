@@ -21,7 +21,10 @@ import type {
   DependencySyncState,
   ModernizationRun,
   ModernizationRunSummary,
-  EvidenceReportExport
+  EvidenceReportExport,
+  AIRecommendation,
+  AIRequest,
+  AIAssistanceStatus
 } from '../../preload/index.d'
 
 const TARGET_NODE_OPTIONS = [
@@ -114,6 +117,16 @@ function App(): React.JSX.Element {
   const [isExportingReport, setIsExportingReport] = useState<boolean>(false)
   const [reportCopied, setReportCopied] = useState<boolean>(false)
 
+  // Milestone 8 Evidence-Grounded AI Assistance State
+  const [aiRecommendation, setAiRecommendation] = useState<AIRecommendation | null>(null)
+  const [isLoadingAI, setIsLoadingAI] = useState<boolean>(false)
+  const [aiError, setAiError] = useState<string | null>(null)
+  const [activeAIContextType, setActiveAIContextType] = useState<string | null>(null)
+  const [activeAITargetId, setActiveAITargetId] = useState<string | null>(null)
+  const [activeAIFindingId, setActiveAIFindingId] = useState<string | null>(null)
+  const [activeAIRunId, setActiveAIRunId] = useState<string | null>(null)
+  const [aiStatus, setAiStatus] = useState<AIAssistanceStatus | null>(null)
+
   useEffect(() => {
     let isMounted = true
     async function fetchInfo(): Promise<void> {
@@ -122,6 +135,12 @@ function App(): React.JSX.Element {
           const res: IPCResponse<AppSystemInfo> = await window.api.getSystemInfo()
           if (isMounted && res.success && res.data) {
             setSystemInfo(res.data)
+          }
+        }
+        if (window.api && typeof window.api.getAIAssistanceStatus === 'function') {
+          const aiRes = await window.api.getAIAssistanceStatus()
+          if (isMounted && aiRes.success && aiRes.data) {
+            setAiStatus(aiRes.data)
           }
         }
       } catch (err) {
@@ -234,6 +253,182 @@ function App(): React.JSX.Element {
     } catch (err) {
       console.error('Failed to copy report:', err)
     }
+  }
+
+  const handleRequestAIAssistance = async (req: AIRequest): Promise<void> => {
+    if (!window.api || typeof window.api.requestAIAssistance !== 'function') {
+      setAiError('AI assistance API is not available.')
+      return
+    }
+    setIsLoadingAI(true)
+    setAiError(null)
+    setActiveAIContextType(req.contextType)
+    setActiveAITargetId(req.targetId || null)
+    setActiveAIFindingId(req.findingId || null)
+    setActiveAIRunId(req.runId || null)
+    try {
+      const res = await window.api.requestAIAssistance(req)
+      if (res.success && res.data) {
+        setAiRecommendation(res.data)
+      } else {
+        setAiError(res.error || 'Failed to retrieve AI assistance.')
+      }
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : String(err)
+      setAiError(msg || 'Error occurred while contacting AI assistance.')
+    } finally {
+      setIsLoadingAI(false)
+    }
+  }
+
+  const renderAIPanel = (
+    expectedContextType?: string,
+    expectedTargetId?: string,
+    expectedFindingId?: string,
+    expectedRunId?: string
+  ): React.JSX.Element | null => {
+    if (isLoadingAI) {
+      return (
+        <div className="ai-assistance-panel">
+          <div className="ai-loading-box">
+            <span className="spinner-small" /> Analyzing engine evidence with AI reasoning
+            assistant...
+          </div>
+        </div>
+      )
+    }
+
+    if (aiError) {
+      return (
+        <div className="ai-assistance-panel">
+          <div className="ai-error-banner">
+            <strong>AI Assistance Error:</strong> {aiError}
+          </div>
+        </div>
+      )
+    }
+
+    if (!aiRecommendation) return null
+
+    if (expectedContextType && activeAIContextType !== expectedContextType) return null
+    if (expectedTargetId && activeAITargetId !== expectedTargetId) return null
+    if (expectedFindingId && activeAIFindingId !== expectedFindingId) return null
+    if (expectedRunId && activeAIRunId !== expectedRunId) return null
+
+    const rec = aiRecommendation
+
+    return (
+      <div className="ai-assistance-panel">
+        <div className="ai-header-bar">
+          <div className="ai-title-group">
+            <span className="ai-badge-advisory">AI ADVISORY ASSISTANT</span>
+            <span className="engine-evidence-tag">GROUNDED IN ENGINE EVIDENCE</span>
+            <span className="ai-provider-info">
+              {rec.provider} • {rec.model}
+            </span>
+          </div>
+          <div className="ai-badges-right">
+            <span className={`ai-confidence-badge conf-${rec.confidence}`}>
+              CONFIDENCE: {rec.confidence.toUpperCase()}
+            </span>
+            <span className="ai-risk-badge">TYPE: {rec.type.toUpperCase()}</span>
+            <button
+              className="btn-text-action"
+              style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}
+              onClick={() => {
+                setAiRecommendation(null)
+                setActiveAIContextType(null)
+                setActiveAITargetId(null)
+                setActiveAIFindingId(null)
+                setActiveAIRunId(null)
+              }}
+            >
+              ✕ Dismiss
+            </button>
+          </div>
+        </div>
+
+        <div className="ai-notice-banner">
+          ⚠️ <strong>Advisory Explanation Only:</strong> This AI explanation interprets facts
+          already established by the deterministic modernization engine. The AI does not modify
+          files, execute commands, or decide safety outcomes.
+        </div>
+
+        <div className="ai-body-content">
+          <h4 className="ai-rec-title">{rec.title}</h4>
+          <p className="ai-rec-summary">{rec.summary}</p>
+
+          {rec.recommendation && (
+            <div className="ai-recommendation-box" style={{ marginTop: '0.75rem' }}>
+              <div className="ai-section-label">Advisory Recommendation:</div>
+              <p style={{ margin: '0.25rem 0', fontSize: '0.9rem' }}>{rec.recommendation}</p>
+            </div>
+          )}
+
+          {rec.claims && rec.claims.length > 0 && (
+            <div className="ai-claims-section">
+              <div className="ai-section-label">Evidence-Grounded Claims & Citations:</div>
+              <div className="ai-claims-grid">
+                {rec.claims.map((claim, idx) => (
+                  <div
+                    key={idx}
+                    className={`ai-claim-card ${claim.supported ? 'claim-supported' : 'claim-unsupported'}`}
+                  >
+                    <div className="claim-statement">{claim.text}</div>
+                    <div className="claim-citations">
+                      <span className="cite-label">Cited Engine Evidence:</span>
+                      {claim.evidenceIds.map((eid) => (
+                        <span
+                          key={eid}
+                          className="ai-evidence-pill"
+                          title={`Engine Evidence ID: ${eid}`}
+                        >
+                          🏷️ {eid}
+                        </span>
+                      ))}
+                      {!claim.supported && (
+                        <span className="claim-warning-tag">⚠️ Unverified Citation</span>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {rec.limitations && rec.limitations.length > 0 && (
+            <div className="ai-caveats-box">
+              <div className="ai-caveats-title">Boundaries & Limitations:</div>
+              <ul className="ai-caveats-list">
+                {rec.limitations.map((lim, idx) => (
+                  <li key={idx}>• {lim}</li>
+                ))}
+              </ul>
+            </div>
+          )}
+
+          {rec.validation && (
+            <div
+              className="ai-validation-box"
+              style={{
+                fontSize: '0.8rem',
+                color: 'var(--text-muted)',
+                marginTop: '0.75rem',
+                borderTop: '1px solid rgba(255,255,255,0.08)',
+                paddingTop: '0.5rem'
+              }}
+            >
+              🛡️ <strong>Validation:</strong>{' '}
+              {rec.validation.valid
+                ? 'All claims verified against deterministic engine evidence'
+                : 'Contains unverified claims or missing evidence citations'}
+              {rec.validation.unsupportedClaimsCount > 0 &&
+                ` (${rec.validation.unsupportedClaimsCount} unsupported claim(s) flagged)`}
+            </div>
+          )}
+        </div>
+      </div>
+    )
   }
 
   const handleRunImpactAnalysis = async (targetToRun?: ModernizationTarget): Promise<void> => {
@@ -572,7 +767,10 @@ function App(): React.JSX.Element {
       {/* Header */}
       <header className="app-header">
         <div className="header-meta">
-          <div className="header-badge">Milestone 4 • Impact Analysis & Migration Planning</div>
+          <div className="header-badge">
+            Milestone 8 • Evidence-Grounded Modernization Assistance
+            {aiStatus ? ` (${aiStatus.provider}: ${aiStatus.model})` : ''}
+          </div>
           <button
             className="btn-text-toggle"
             onClick={() => setShowSecurityDetails(!showSecurityDetails)}
@@ -879,6 +1077,32 @@ function App(): React.JSX.Element {
                                 {finding.limitations}
                               </div>
                             )}
+
+                            <div
+                              style={{
+                                marginTop: '0.75rem',
+                                display: 'flex',
+                                gap: '0.5rem',
+                                alignItems: 'center'
+                              }}
+                            >
+                              <button
+                                className="btn-ai-action"
+                                disabled={isLoadingAI}
+                                onClick={() =>
+                                  handleRequestAIAssistance({
+                                    contextType: 'compatibility_finding',
+                                    findingId: finding.id
+                                  })
+                                }
+                              >
+                                ✨ Explain Finding with AI
+                              </button>
+                            </div>
+
+                            {activeAIContextType === 'compatibility_finding' &&
+                              activeAIFindingId === finding.id &&
+                              renderAIPanel('compatibility_finding', undefined, finding.id)}
                           </div>
                         ))}
                       </div>
@@ -1164,6 +1388,31 @@ function App(): React.JSX.Element {
                               </div>
                               <div className="cob-reason">{candidateContext.outcomeReason}</div>
                             </div>
+
+                            <div
+                              style={{
+                                marginTop: '0.75rem',
+                                marginBottom: '0.75rem',
+                                display: 'flex',
+                                gap: '0.5rem'
+                              }}
+                            >
+                              <button
+                                className="btn-ai-action"
+                                disabled={isLoadingAI}
+                                onClick={() =>
+                                  handleRequestAIAssistance({
+                                    contextType: 'verification_outcome',
+                                    targetId: candidateContext.target.id,
+                                    changeSetId: candidateContext.changeSetId
+                                  })
+                                }
+                              >
+                                ✨ Explain Verification Outcome with AI
+                              </button>
+                            </div>
+                            {activeAIContextType === 'verification_outcome' &&
+                              renderAIPanel('verification_outcome', candidateContext.target.id)}
 
                             {/* Checks Executed Comparison Table */}
                             {candidateContext.checksExecuted.length > 0 && (
@@ -1800,6 +2049,20 @@ function App(): React.JSX.Element {
                           ))}
                         </div>
 
+                        <div style={{ marginTop: '0.75rem', display: 'flex', gap: '0.5rem' }}>
+                          <button
+                            className="btn-ai-action"
+                            disabled={isLoadingAI}
+                            onClick={() =>
+                              handleRequestAIAssistance({ contextType: 'target_prioritization' })
+                            }
+                          >
+                            ✨ Prioritize Targets with AI
+                          </button>
+                        </div>
+                        {activeAIContextType === 'target_prioritization' &&
+                          renderAIPanel('target_prioritization')}
+
                         {/* Custom target toggle / form */}
                         <div className="custom-target-box">
                           <div className="custom-target-title">
@@ -1902,6 +2165,31 @@ function App(): React.JSX.Element {
                               {impactResult.impact.target.targetVersion}
                             </span>
                           </div>
+
+                          <div
+                            style={{
+                              marginTop: '0.75rem',
+                              marginBottom: '0.75rem',
+                              display: 'flex',
+                              gap: '0.5rem'
+                            }}
+                          >
+                            <button
+                              className="btn-ai-action"
+                              disabled={isLoadingAI || !impactResult?.impact?.target}
+                              onClick={() =>
+                                handleRequestAIAssistance({
+                                  contextType: 'target_impact',
+                                  targetId: impactResult.impact.target.id
+                                })
+                              }
+                            >
+                              ✨ Explain Target & Strategy with AI
+                            </button>
+                          </div>
+                          {activeAIContextType === 'target_impact' &&
+                            activeAITargetId === impactResult.impact.target.id &&
+                            renderAIPanel('target_impact', impactResult.impact.target.id)}
 
                           {/* Coverage Scope & Boundary Notice */}
                           <div className="coverage-boundary-banner">
@@ -2682,6 +2970,36 @@ function App(): React.JSX.Element {
                                 </span>
                               </div>
                             </div>
+
+                            <div
+                              style={{
+                                marginTop: '0.75rem',
+                                marginBottom: '0.75rem',
+                                display: 'flex',
+                                gap: '0.5rem'
+                              }}
+                            >
+                              <button
+                                className="btn-ai-action"
+                                disabled={isLoadingAI}
+                                onClick={() =>
+                                  handleRequestAIAssistance({
+                                    contextType: 'audit_run_summary',
+                                    runId: selectedRun.runId
+                                  })
+                                }
+                              >
+                                ✨ Summarize Run with AI
+                              </button>
+                            </div>
+                            {activeAIContextType === 'audit_run_summary' &&
+                              activeAIRunId === selectedRun.runId &&
+                              renderAIPanel(
+                                'audit_run_summary',
+                                undefined,
+                                undefined,
+                                selectedRun.runId
+                              )}
 
                             {/* Cryptographic Integrity Status */}
                             {selectedRun.integrity && (
